@@ -32,7 +32,12 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <hdf5.h>
 #include <hdf5_hl.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <vector>
+
+#include "porousMedium.h"
 
 namespace hemo {
 
@@ -204,6 +209,29 @@ public:
           name = "StrainRate";
           dim[3] = 6;
           break;
+        case OUTPUT_SOLID_FRACTION:
+          if (!porousBlock()) { continue; }
+          for (int c = 0; c < cellfields.porousMedium->numberOfComponents(); c++) {
+            output = outputSolidFraction(c);
+            name = "SolidFraction_" + cellfields.porousMedium->componentName(c);
+            dim[3] = 1;
+            outputHDF5(dim, chunk, file_id, name, output);
+            record.attributes.push_back(attribute(name, 1));
+            delete[] output;
+          }
+          continue;
+        case OUTPUT_PERMEABILITY:
+          if (!porousBlock()) { continue; }
+          output = outputPermeability();
+          name = cellfields.hemocell.outputInSiUnits ? "Permeability" : "Resistance";
+          dim[3] = 1;
+          break;
+        case OUTPUT_CLOT_WALL:
+          if (!porousBlock()) { continue; }
+          output = outputClotWall();
+          name = "ClotWall";
+          dim[3] = 1;
+          break;
 
         default:
 
@@ -288,6 +316,67 @@ private:
       for (unsigned int i = 0; i < (*nCells); i++) { output[i] = output[i] * densityToSI; }
     }
 
+    return output;
+  }
+
+  // The porous fields cover the domain lattice only (not the pre-inlet).
+  bool porousBlock() const { return cellfields.porousMedium && !cellfields.hemocell.partOfpreInlet; }
+
+  float * outputSolidFraction(int component) {
+    float * output = new float[(*nCells)];
+    const plb::ScalarField3D<T> & phi = cellfields.porousMedium->solidFraction(component).getComponent(blockid);
+    unsigned int n = 0;
+    for (plint iZ = odomain->z0; iZ <= odomain->z1; ++iZ) {
+      for (plint iY = odomain->y0; iY <= odomain->y1; ++iY) {
+        for (plint iX = odomain->x0; iX <= odomain->x1; ++iX) { output[n++] = phi.get(iX, iY, iZ); }
+      }
+    }
+    return output;
+  }
+
+  // From the solid fractions (not read back from the lattice): SI output the
+  // permeability K = nu dt / alpha [m^2] (infinite in free fluid, 0 in walls),
+  // lattice-unit output the resistance alpha (maximumResistance in walls).
+  float * outputPermeability() {
+    float * output = new float[(*nCells)];
+    PorousMedium & porous = *cellfields.porousMedium;
+    const int components = porous.numberOfComponents();
+    std::vector<const plb::ScalarField3D<T> *> phi(components);
+    for (int c = 0; c < components; c++) { phi[c] = &porous.solidFraction(c).getComponent(blockid); }
+    std::vector<T> values(components);
+    const bool si = cellfields.hemocell.outputInSiUnits;
+    const T nuDt = param::nu_p * param::dt;
+    unsigned int n = 0;
+    for (plint iZ = odomain->z0; iZ <= odomain->z1; ++iZ) {
+      for (plint iY = odomain->y0; iY <= odomain->y1; ++iY) {
+        for (plint iX = odomain->x0; iX <= odomain->x1; ++iX) {
+          T alpha = PorousMedium::maximumResistance;
+          if (!ablock->get(iX, iY, iZ).getDynamics().isBoundary()) {
+            for (int c = 0; c < components; c++) { values[c] = phi[c]->get(iX, iY, iZ); }
+            alpha = std::min(porous.resistance(values.data()), PorousMedium::maximumResistance);
+          }
+          if (si) {
+            output[n++] = alpha >= PorousMedium::maximumResistance ? 0.f
+                          : alpha > 0                              ? float(nuDt / alpha)
+                                                                   : std::numeric_limits<float>::infinity();
+          } else {
+            output[n++] = float(alpha);
+          }
+        }
+      }
+    }
+    return output;
+  }
+
+  float * outputClotWall() {
+    float * output = new float[(*nCells)];
+    const plb::ScalarField3D<int> & walls = cellfields.porousMedium->clotWall().getComponent(blockid);
+    unsigned int n = 0;
+    for (plint iZ = odomain->z0; iZ <= odomain->z1; ++iZ) {
+      for (plint iY = odomain->y0; iY <= odomain->y1; ++iY) {
+        for (plint iX = odomain->x0; iX <= odomain->x1; ++iX) { output[n++] = walls.get(iX, iY, iZ) ? 1.f : 0.f; }
+      }
+    }
     return output;
   }
 

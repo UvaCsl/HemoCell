@@ -146,6 +146,7 @@ different one (fatal).
 | `core/hemoCellParticleDataTransfer.*` | Particle serialization, MPI/local transfers and periodic position/cell-ID offsets |
 | `core/hemoCellFunctional.*`, `core/immersedBoundaryMethod.h` | Palabos processing functionals and IBM interpolation kernels |
 | `core/porousDynamics.*`, `config/hemoDescriptors.h` | Fluid descriptor, Guo-Darcy (porous) dynamics and the fluid-dynamics factory |
+| `helper/porousMedium.*` | Porous medium: solid components and permeability laws, solid-fraction fields, resistance in the lattice, clot walls, their output and checkpoints |
 | `mechanics/` | `CellMechanics`, RBC/PLT/WBC/malaria force laws, reference cell constants, SI–LBM conversion in `Parameters` |
 | `config/` | XML access, compile-time constants, global runtime settings and logging |
 | `helper/` | Arrays/geometry, mesh generation/metrics, cell/fluid/particle statistics, local shear rate (`shearRate.h`), voxelization, stretching, pre-inlets, load balancing, profiling and optional physics helpers |
@@ -200,9 +201,10 @@ Typical initialization order (see `examples/pipeflow/pipeflow.cpp`):
 5. Run `iterate()` with case-specific forcing and output/checkpoint intervals.
 
 `iterate()` spreads particle forces, advances the fluid, interpolates velocity
-and synchronizes particles at the configured interval, advances particles,
-updates constitutive forces and optional physics, cleans nonlocal particles,
-clears the lattice force and increments `iter`. Preserve this ordering when
+and synchronizes particles at the configured interval, converts dense porous
+nodes into clot walls (with a porous medium, at synchronised iterations),
+advances particles, updates constitutive forces and optional physics, cleans
+nonlocal particles, clears the lattice force and increments `iter`. Preserve this ordering when
 changing coupling code. **External fluid driving force must be reapplied after
 each `iterate()`**; also set it before the first driven step when required.
 
@@ -428,6 +430,11 @@ Match verification to the change:
   restart, including a changed rank count, when modifying state or transfer.
 - Optional physics: build the affected variant and its example explicitly;
   `hemocell_test` links the base library and does not cover every variant.
+- Porous medium or drag: `PorousMedium.*`, `PermeabilityLaw.*` and
+  `PorousValidation.*` (tests/validation/porous) on 1 and 2 ranks; they cover
+  tau = 1 and the production tau 1.82, where BGK wall errors are recorded, not
+  asserted. Lattice dynamics change only in `PorousMedium::updateWalls()` (and
+  its restore); new code that caches wall nodes must be rebuilt there.
 - I/O: inspect representative datasets/CSV and exercise affected postprocessing.
   Performance changes: compare the same case/configuration, ranks and workload
   using `hemo::global.statistics`, and verify numerical behavior as well.

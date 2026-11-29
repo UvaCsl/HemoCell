@@ -1,7 +1,7 @@
 # Development plan: porous thrombus, passive scalars and reaction rules
 
-Status: WP0 implemented on branch `thrombus` (see "WP0 status" in section 5);
-WP1 to WP6 not started. Written against commit `3b81de5` (branch `refactor`).
+Status: WP0 and WP1 implemented on branch `thrombus` (see "WP0 status" and
+"WP1 status" in section 5); WP2 to WP6 not started. Written against commit `3b81de5` (branch `refactor`).
 File and line references in sections 2 to 4 are to that commit.
 
 Revision 2: a node whose resistance reaches a threshold `alpha_wall` becomes a
@@ -21,7 +21,7 @@ the acceptance criteria of WP1, WP2, WP3, WP4 and WP6; the WP0 results.
 Revision 6: the maintainer kept D1 despite the WP0 gate (cost accepted) and
 relaxed "bit-identical" to "equal to round-off" for comparisons between
 different code paths, restarts included (D12); the acceptance criteria are
-updated accordingly.
+updated accordingly. After WP1 the maintainer kept BGK (D13).
 
 This document is the brief for the agents that implement the work. It has four
 parts:
@@ -76,6 +76,7 @@ gate in work package 1.
 | D10 | Level of the transient-binding model (WP6) | Deterministic and without bond objects: attractive anchor nodes, plus an optional friction force on tethered vertices that stands for the mean effect of bonds forming and breaking. Both terms confirmed by the maintainer. | Discrete stochastic bonds (a spring per vertex to a fixed wall point, formed and broken with rates). | The default needs no per-bond state, no random numbers and no new communication. An attraction alone is conservative: it holds a platelet near the wall and can pin it, but it does not dissipate, so the friction term supplies the tunable slowing. Discrete bonds are the more faithful model and can replace the force law later behind the same interface (3.6). |
 | D11 | Where the adhesion force is stored | Added to `sv.force_repulsion` in the same update as the repulsion, before the common cap. The arrest counter is a `uint16_t` in the padding of the particle record, if `sizeof(serializeValues_t)` does not change (verify). | A separate force member in the particle record (+24 bytes per vertex, new checkpoint layout). | No change of the particle layout or of checkpoints. Cost: adhesion and repulsion share one output field and one update interval. |
 | D12 | Equality of runs that should agree (decided by the maintainer, 2026-11-29) | Round-off level: a run with a feature compiled in but inactive, the same run with another code path that does the same arithmetic (e.g. Guo and Guo-Darcy dynamics at `alpha = 0`), and the continuation after a restart agree with the reference to round-off, not bit for bit. Exact comparisons remain for the same code path: identical runs (determinism), checkpoint file round trips, the same computation on every block that holds a cell, fluid-only runs on 1 and 2 ranks. | Bit-identical everywhere. | The default build contracts multiply-adds (GCC `-ffp-contract=fast`), so code paths that are equal as written round differently (WP0); restarts reorder the particles (defect 11). Tests check each quantity against its scale, e.g. after a few hundred steps of the pipeflow test case: positions 1e-12, velocities and populations 1e-8, forces 1e-6 (measured in WP0 after 200 to 2000 steps: 2e-14, 5e-11, 2e-8); integer data and switched-off fields exactly. A real change of the arithmetic gives 1e-3 or more. |
+| D13 | Collision operator (decided by the maintainer, 2026-11-29, after WP1) | BGK stays, for its lower cost. The tau-dependent wall position of BGK with bounce-back (V2 to V4 at tau = 1.82) is documented in `known_limitations.rst`; the validations assert at tau = 1 and record at 1.82. | TRT with the magic parameter 3/16, a work package before WP2. | Performance. Plain Poiseuille flow between walls with H nodes is off by about (16 tau^2 - 16 tau + 1) / (2 H^2) in flow rate (3.1 % for H = 20 at tau = 1.82); the porous medium adds the errors of V2 to V4. |
 
 ---
 
@@ -1154,6 +1155,80 @@ Acceptance: V1 to V9 pass on 1 and 2 ranks; restart continues to round-off
 dynamics exactly); a run with the porous medium enabled and all `phi = 0`
 equals one without to round-off; the validated bound of `alpha_wall`
 is reported.
+
+**WP1 status (branch `thrombus`).** Implemented as in 4.2 and 4.5:
+`helper/porousMedium.{h,cpp}` (`hemo::PorousMedium`, `hemo::PermeabilityLaw`
+and the four laws; `hemocell.porous()`), the wall switch of 3.1.1 in
+`iterate()` after the solidification step, the sanity checks, the outputs
+`OUTPUT_SOLID_FRACTION` (30), `OUTPUT_PERMEABILITY` (31), `OUTPUT_CLOT_WALL`
+(32), checkpoints, and all drivers on `hemo::newFluidDynamics()`. Choices
+made where the plan left them open:
+
+* The Kozeny-Carman law is the standard `d^2 (1 - phi)^3 / (C phi^2)` with
+  optional sphericity and constant (default 180; Wufsus et al. use 150 and
+  print `phi^3` in the denominator). Davies is as in Wufsus et al. eq. 5,
+  with the fibre radius. Law parameters: `<referencePermeability>`,
+  `<referenceSolidFraction>`, `<diameter>`, `<sphericity>`,
+  `<kozenyConstant>`, `<fibreRadius>`.
+* `<wallUpdateEvery>` defaults to the particle velocity update interval;
+  unknown elements in `<porousMedium>` and `<component>` are fatal.
+  `<bindingSolidFraction>` and `<repulsionSolidFraction>` belong to WP2 and
+  are not read yet.
+* Without a cache of fluid-node counts in HemoCell, rule 7 of 3.1.1 updates
+  only the wall-repulsion list (rebuilt on blocks that changed); binding,
+  anchor and scalar caches come with WP2, WP6 and WP3.
+* `OUTPUT_PERMEABILITY` writes `Permeability` (SI, +infinity in free fluid)
+  or `Resistance` (lattice units).
+* The geometry walls for the restore check are captured before a restart
+  loads its lattice and at the first wall update.
+
+Results (`tests/validation/porous/test_porous_validation.cpp`, 1 and 2
+ranks; all tests pass):
+
+| | tau = 1 | tau = 1.82 |
+|---|---|---|
+| V1 uniform drag, alpha 1e-3 to 1e4 | per-step factor and Darcy velocity to 1e-12 | same |
+| V2 Brinkman channel, delta 3 / 6 nodes, L2 | 0.22 % / 0.12 % | **3.9 % / 2.2 %** (recorded) |
+| V3 two-layer channel, flow rate / profile | 0.34 % / 0.45 % | **4.6 % / 5.6 %** (recorded) |
+| V4 drag slab vs clot wall: wall shift, flow-rate change at conversion | +0.39 nodes, -10.9 % | **+1.04 nodes, -25.7 %** (recorded) |
+| V4 clot walls vs geometry walls | bit for bit | bit for bit |
+| V6 step change up to alpha_wall and the cap | bounded, density at 0.35 to 0.46 of its bound | bounded, 0.29 to 0.39 |
+| V7, V8 one vs several blocks; restart with pending nodes | bit for bit | bit for bit |
+| V9 alpha 2 to 1e4: Darcy velocity at the centre | exact (1e-13) | up to 2e-6 (alpha 10) |
+
+The validated bound is 1e4 (`PorousMedium::validatedWallResistance`); the
+default 1e3 lies within it. Deviations from section 6, for the maintainer to
+confirm:
+
+* **BGK at the production tau.** V2 (< 2 %), V3 (< 3 %) and V4 (half-node
+  shift) pass at tau = 1 and fail at tau = 1.82; the tests assert them at
+  tau = 1 and record them at 1.82, following "record the error at the
+  production tau" of V2 and the BGK risk in section 8. The cause is the
+  tau-dependent wall position of BGK with bounce-back (the slip grows with
+  16 tau^2 - 16 tau + 1, 25 times larger at 1.82 than at 1), which matters for
+  boundary layers of a few nodes and for the drag/wall contrast of V4: a
+  drag slab acts like a wall one node deeper than the clot wall it becomes,
+  so conversion reduces the flow rate of a 20-node gap by about a quarter.
+  A TRT collision with the magic parameter 3/16 would make both independent
+  of tau; the maintainer decided to keep BGK (D13).
+* **V6 monotonicity.** `|u|` in the porous region is not monotone step by
+  step: after the step the oscillating mode of the implicit drag and the
+  returning pressure waves make it rise and fall (by up to a factor 5 per
+  step) while it decays. V6 checks instead that it never exceeds its value at
+  the step and that the density stays below twice the water-hammer estimate
+  plus the steady head (`2 u0 / c_s + 3 g L`).
+* **V9 Darcy velocity.** Measured at the channel centre, threshold 1e-4: the
+  node next to a wall misses boundary layers thinner than a node (deficit
+  about `nu / alpha`), and at tau = 1.82 the BGK kinetic layer decays by
+  `1 - 1/tau` per node.
+* Found: with the lattice communicating one envelope layer after
+  `initializeCellfield()`, geometry walls defined or made periodic later
+  reach the first envelope layer only (pre-existing; documented in
+  `known_limitations.rst`). Clot walls are set on both layers.
+* Found: Palabos' single-process checkpoint writer took `&data[0]` of empty
+  blocks (cell-free runs; UBSan); fixed in `patch/palabos.patch`. And
+  `<particleEnvelope>` must be at least 3 (the particle exchange uses three
+  layers); smaller values are not checked (documented in `xml_files.rst`).
 
 ### WP2 Binding deposits solid fraction
 

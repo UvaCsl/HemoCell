@@ -153,6 +153,17 @@ Pass these to ``setFluidOutputs({...})``.
      - Number density of cells mapped onto the fluid grid, one dataset
        ``CellDensity_<name>`` per cell type: the number of vertices nearest to
        each node, times the volume fraction of a vertex in SI output.
+   * - ``OUTPUT_SOLID_FRACTION``
+     - Porous medium: the solid fraction of every component, one dataset
+       ``SolidFraction_<name>`` per component (dimensionless, 0 to 1).
+   * - ``OUTPUT_PERMEABILITY``
+     - Porous medium, computed from the solid fractions: SI output dataset
+       ``Permeability``, ``K = nu dt / alpha`` [m\ :sup:`2`], infinite in free
+       fluid and 0 in walls; lattice-unit output dataset ``Resistance``,
+       ``alpha``, 1e9 in walls.
+   * - ``OUTPUT_CLOT_WALL``
+     - Porous medium: 1 in clot walls (nodes converted into bounce-back
+       walls), else 0 (``OUTPUT_BOUNDARY`` shows every wall).
 
 .. tip::
 

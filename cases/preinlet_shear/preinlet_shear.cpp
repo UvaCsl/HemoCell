@@ -70,8 +70,7 @@ int main(int argc, char * argv[]) {
   MultiBlockLattice3D<double, DESCRIPTOR> * temporary_lattice = new MultiBlockLattice3D<double, DESCRIPTOR>(
       management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
       defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      defaultMultiBlockPolicy3D().getMultiCellAccess<double, DESCRIPTOR>(),
-      new GuoExternalForceBGKdynamics<double, DESCRIPTOR>(1.0 / param::tau));
+      defaultMultiBlockPolicy3D().getMultiCellAccess<double, DESCRIPTOR>(), hemo::newFluidDynamics(*hemocell.cfg));
   hemocell.lattice = temporary_lattice;
 
   //Set up boundaries (to help preinlet creation)

@@ -4,6 +4,7 @@
 
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -142,6 +143,84 @@ TEST(Checkpoint, RestartRestoresState) {
     EXPECT_EQ(hemocell.iter, savedIteration + 10);
     EXPECT_EQ(hemo::CellInformationFunctionals::getTotalNumberOfCells(&hemocell), savedCellCount);
   }
+}
+
+namespace {
+// Values per record of ownedParticles(): cell ID, vertex ID, v, position,
+// force, force_repulsion.
+const size_t ownedValues = 14;
+
+// The particles in the bulk of every local block (owned, no envelope
+// copies), sorted by cell and vertex ID: a restart brings the particles back
+// in another storage order.
+std::vector<T> ownedParticles(hemo::HemoCell & hemocell) {
+  std::vector<std::vector<T>> records;
+  plb::MultiParticleField3D<hemo::HemoCellParticleField> & field = *hemocell.cellfields->immersedParticles;
+  for (plb::plint bid : field.getLocalInfo().getBlocks()) {
+    hemo::HemoCellParticleField & block = field.getComponent(bid);
+    for (const hemo::HemoCellParticle & p : block.particles) {
+      if (!block.isContainedABS(p.sv.position, block.localDomain)) { continue; }
+      std::vector<T> record = {T(p.sv.cellId), T(p.sv.vertexId)};
+      for (const hemo::Array<T, 3> * a : {&p.sv.v, &p.sv.position, &p.sv.force, &p.sv.force_repulsion}) {
+        record.insert(record.end(), a->begin(), a->end());
+      }
+      records.push_back(record);
+    }
+  }
+  std::sort(records.begin(), records.end());
+  std::vector<T> flat;
+  for (const std::vector<T> & record : records) { flat.insert(flat.end(), record.begin(), record.end()); }
+  return flat;
+}
+} // namespace
+
+// WP1 task 0 of the thrombus plan (decision D12): continuing from a restart
+// agrees with continuing the original run to round-off. (Not bit for bit:
+// the particles come back in another storage order, which changes the
+// summation order of force spreading.) Run on 1 and 2 ranks.
+TEST(Checkpoint, RestartContinuesToRoundOff) {
+  char * args[] = {(char *)"test", NULL};
+  std::string checkpointFile;
+  std::vector<T> continuedParticles;
+  State continued;
+  {
+    hemo::HemoCell hemocell(pipeflowConfig(), 0, args, hemo::HemoCell::MPIHandle::External);
+    PipeflowSetup setup;
+    setupPipeflow(hemocell, setup);
+    hemocell.loadParticles();
+    setExternalVector(*hemocell.lattice, hemocell.lattice->getBoundingBox(),
+                      DESCRIPTOR<T>::ExternalField::forceBeginsAt, setup.drivingForce);
+    iterate(hemocell, setup, 20);
+    hemocell.saveCheckPoint();
+    checkpointFile = hemo::global.checkpointDirectory + "checkpoint.xml";
+    iterate(hemocell, setup, 15);
+    continuedParticles = ownedParticles(hemocell);
+    continued = captureState(hemocell);
+  }
+  std::vector<char> path(checkpointFile.begin(), checkpointFile.end());
+  path.push_back('\0');
+  hemo::HemoCell hemocell(path.data(), 0, args, hemo::HemoCell::MPIHandle::External);
+  PipeflowSetup setup;
+  setupPipeflow(hemocell, setup);
+  hemocell.loadCheckPoint();
+  setExternalVector(*hemocell.lattice, hemocell.lattice->getBoundingBox(), DESCRIPTOR<T>::ExternalField::forceBeginsAt,
+                    setup.drivingForce);
+  iterate(hemocell, setup, 15);
+  const std::vector<T> restartedParticles = ownedParticles(hemocell);
+  const State restarted = captureState(hemocell);
+
+  ASSERT_FALSE(continuedParticles.empty());
+  ASSERT_EQ(continuedParticles.size(), restartedParticles.size());
+  const size_t p = ownedValues;
+  EXPECT_EQ(largestScaledDifference(continuedParticles, restartedParticles, p, 0, 2), 0.);    // IDs
+  EXPECT_LE(largestScaledDifference(continuedParticles, restartedParticles, p, 2, 5), 1e-8);  // velocities
+  EXPECT_LE(largestScaledDifference(continuedParticles, restartedParticles, p, 5, 8), 1e-12); // positions
+  EXPECT_LE(largestScaledDifference(continuedParticles, restartedParticles, p, 8, 14), 1e-6); // forces
+  ASSERT_EQ(continued.fluid.size(), restarted.fluid.size());
+  const size_t f = State::fluidValues, q = DESCRIPTOR<T>::q;
+  const size_t force = q + DESCRIPTOR<T>::ExternalField::forceBeginsAt;
+  EXPECT_LE(largestScaledDifference(continued.fluid, restarted.fluid, f, 0, q), 1e-8);             // populations
+  EXPECT_LE(largestScaledDifference(continued.fluid, restarted.fluid, f, force, force + 3), 1e-6); // force
 }
 
 TEST(Checkpoint, MismatchingCellTypesAreRejected) {

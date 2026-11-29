@@ -35,11 +35,13 @@ LoadBalancer::LoadBalancer(HemoCell & hemocell_)
 namespace {
 // Load balancing re-creates the fluid lattice and the particle field. Fields
 // coupled to the old lattice (the pre-inlet lattices, the CEPAC field and its
-// coupling processor) are not migrated, so those combinations are refused.
+// coupling processor, the porous medium's fields) are not migrated, so those
+// combinations are refused.
 bool loadBalancingSupported(HemoCell & hemocell, const char * what) {
-  if (hemocell.preInlet || hemo::global.enableCEPACfield) {
+  if (hemocell.preInlet || hemo::global.enableCEPACfield ||
+      (hemocell.cellfields && hemocell.cellfields->porousMedium)) {
     pcerr << "(LoadBalancer) WARNING: " << what
-          << " is not supported together with a pre-inlet or the CEPAC field; skipping." << endl;
+          << " is not supported together with a pre-inlet, the CEPAC field or a porous medium; skipping." << endl;
     return false;
   }
   return true;

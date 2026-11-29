@@ -31,6 +31,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 /* CORE libs */
 #include "hemoCellFields.h"
 #include "porousDynamics.h"
+#include "porousMedium.h"
 
 /* IO */
 #include "loadBalancer.h"
@@ -167,6 +168,14 @@ public:
    * (setParticleVelocityUpdateTimeScaleSeparation()).
    */
   void setMaterialTimeScaleSeparation(std::string name, unsigned int separation);
+
+  /**
+   * @brief The porous medium (solid components, solid fractions, clot walls).
+   *
+   * Exists if the configuration has a `<porousMedium>` section, from
+   * initializeCellfield() on; fatal error otherwise. See PorousMedium.
+   */
+  PorousMedium & porous();
 
   //Enable solidify mechanics of a celltype
   void enableSolidifyMechanics(std::string name) {

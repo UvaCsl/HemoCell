@@ -103,8 +103,7 @@ int main(int argc, char * argv[]) {
   hemocell.lattice = new MultiBlockLattice3D<double, DESCRIPTOR>(
       defaultMultiBlockPolicy3D().getMultiBlockManagement(nx, ny, nz, extendedEnvelopeWidth),
       defaultMultiBlockPolicy3D().getBlockCommunicator(), defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      defaultMultiBlockPolicy3D().getMultiCellAccess<double, DESCRIPTOR>(),
-      new GuoExternalForceBGKdynamics<double, DESCRIPTOR>(1.0 / param::tau));
+      defaultMultiBlockPolicy3D().getMultiCellAccess<double, DESCRIPTOR>(), hemo::newFluidDynamics(*hemocell.cfg));
 
 
   defineDynamics(*hemocell.lattice, (*hemocell.lattice).getBoundingBox(),

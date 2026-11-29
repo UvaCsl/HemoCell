@@ -156,8 +156,7 @@ int main(int argc, char * argv[]) {
   hemocell.lattice = new MultiBlockLattice3D<double, DESCRIPTOR>(
       management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
       defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      defaultMultiBlockPolicy3D().getMultiCellAccess<double, DESCRIPTOR>(),
-      new GuoExternalForceBGKdynamics<double, DESCRIPTOR>(1.0 / param::tau));
+      defaultMultiBlockPolicy3D().getMultiCellAccess<double, DESCRIPTOR>(), hemo::newFluidDynamics(*hemocell.cfg));
 
   //Set up boundaries (to help preinlet creation)
   Box3D topChannel(0, nx - 1, ny - 1, ny - 1, 0, nz - 1);

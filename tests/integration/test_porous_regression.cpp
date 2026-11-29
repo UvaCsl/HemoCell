@@ -99,6 +99,46 @@ TEST(PorousDynamics, ZeroResistancePipeflowMatchesGuoToRoundOff) {
   EXPECT_EQ(largestScaledDifference(reference.fluid, darcy.fluid, f, resistance, resistance + 1), 0.);
 }
 
+// WP1 acceptance of the plan: a run with the porous medium enabled (Guo-Darcy
+// dynamics, the medium with an empty component, wall updates at every
+// particle update) and no solid equals a run without it, to round-off (D12).
+TEST(PorousDynamics, PorousMediumWithoutSolidMatchesNoPorousMediumToRoundOff) {
+  auto runWith = [](bool porous) {
+    char * args[] = {(char *)"test", NULL};
+    const std::string config =
+        porous ? hemo_test::testConfig(pipeflow_config,
+                                       [](std::string & xml) {
+                                         hemo_test::replaceOnce(xml, "</hemocell>",
+                                                                "<porousMedium><component><name>fibrin</name>"
+                                                                "<permeabilityLaw>davies</permeabilityLaw>"
+                                                                "<fibreRadius>5e-8</fibreRadius></component>"
+                                                                "</porousMedium></hemocell>");
+                                       })
+               : pipeflowConfig();
+    hemo::HemoCell hemocell(config, 0, args, hemo::HemoCell::MPIHandle::External);
+    PipeflowSetup setup;
+    setupPipeflow(hemocell, setup);
+    EXPECT_EQ(hemocell.cellfields->porousMedium != nullptr, porous);
+    hemocell.loadParticles();
+    setExternalVector(*hemocell.lattice, hemocell.lattice->getBoundingBox(),
+                      DESCRIPTOR<T>::ExternalField::forceBeginsAt, setup.drivingForce);
+    iterate(hemocell, setup, 200);
+    if (porous) { EXPECT_EQ(hemocell.porous().convertedNodes(), 0); }
+    return captureState(hemocell);
+  };
+  const State without = runWith(false);
+  const State with = runWith(true);
+  ASSERT_EQ(without.particles.size(), with.particles.size());
+  ASSERT_EQ(without.fluid.size(), with.fluid.size());
+  const size_t p = State::particleValues;
+  EXPECT_EQ(largestScaledDifference(without.particles, with.particles, p, 12, 15), 0.);
+  EXPECT_LE(largestScaledDifference(without.particles, with.particles, p, 3, 6), 1e-12);
+  EXPECT_LE(largestScaledDifference(without.particles, with.particles, p, 0, 3), 1e-8);
+  EXPECT_LE(largestScaledDifference(without.particles, with.particles, p, 6, 12), 1e-6);
+  const size_t f = State::fluidValues, q = DESCRIPTOR<T>::q;
+  EXPECT_LE(largestScaledDifference(without.fluid, with.fluid, f, 0, q), 1e-8);
+}
+
 // A checkpoint brings back the lattice exactly, the resistance and the
 // Guo-Darcy dynamics included, also into a lattice created with other
 // dynamics. (Continuing from a restart is not bit-identical with continuing

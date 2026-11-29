@@ -76,7 +76,11 @@ These options are denoted with a bold **case.cpp**.
       effect
     * ``<particleEnvelope>`` This option is denoted in ``<dx>``. Should be a bit larger than the longest stretch of
       a particle in the current simulation. otherwise particles will be deleted.
-      Usually a value of 25 is used, otherwise a warning is displayed.
+      Usually a value of 25 is used, otherwise a warning is displayed. It must
+      be at least 3: the particle exchange of every iteration uses three
+      layers (``HemoCellFields::calculateCommunicationStructure()``); smaller
+      values make it write outside the particle blocks (a Palabos assertion
+      in debug builds; not checked otherwise).
     * ``<kRep>`` **case.cpp** Repulsion constant: the repulsion force at the
       cutoff distance, in **pN** (5 in the examples).
       Uncomment line in pipeflow.cpp if you want to use this.
@@ -92,6 +96,29 @@ These options are denoted with a bold **case.cpp**.
     * ``<tmeas>`` **case.cpp** Interval after wich data is written
     * ``<tcheckpoint>`` **case.cpp** Interval after which data is checkpointed
     * ``<tbalance>`` **case.cpp** Interval after which atomic blocks are balanced over processors, only in combination with load-balancing library
+
+  * ``<porousMedium>`` optional: a porous medium in the fluid (see
+    :ref:`porous_medium`). Without it nothing of it is allocated. Unknown
+    elements in it are a fatal error.
+
+    * ``<wallResistance>`` resistance ``alpha_wall`` (dimensionless,
+      ``nu dt / K``) at and above which a node becomes a bounce-back wall at the
+      next wall update; default 1000, at most 1e4 (the validated range)
+    * ``<wallUpdateEvery>`` iterations between wall updates, a multiple of
+      ``<stepParticleEvery>``; default ``<stepParticleEvery>``
+    * ``<protectCells>`` 1 (default) keeps a node pending while a cell vertex
+      lies in it, 0 converts it anyway (the cell is then deleted)
+    * ``<component>`` a solid component, repeated for each:
+
+      * ``<name>`` unique, letters, digits and ``_``
+      * ``<permeabilityLaw>`` ``linear``, ``kozenyCarman``, ``davies`` or
+        ``impermeable`` with its parameters: ``<referencePermeability>`` [m²]
+        and ``<referenceSolidFraction>`` (linear), ``<diameter>`` [m] and
+        optionally ``<sphericity>`` and ``<kozenyConstant>`` (Kozeny-Carman),
+        ``<fibreRadius>`` [m] (Davies), ``<referenceSolidFraction>``
+        (impermeable)
+      * ``<bindsPlatelets>`` 0 (default) or 1: whether deposited material
+        binds platelets (used by the binding of a later work package)
 
 
 CELL.xml and CELL.pos

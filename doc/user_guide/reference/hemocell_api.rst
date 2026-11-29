@@ -157,6 +157,49 @@ Optional physics
      - Enable solidification (clotting) for a cell type; needs
        ``<parameters><enableSolidifyMechanics>1`` in the configuration. Part of
        every library build.
+   * - ``porous()``
+     - The porous medium (``hemo::PorousMedium``, ``helper/porousMedium.h``)
+       if the configuration has ``<porousMedium>``, from
+       ``initializeCellfield()`` on; fatal error otherwise. See
+       :ref:`porous_medium` and below.
+
+Porous medium
+-------------
+
+``hemo::PorousMedium`` (``hemocell.porous()``). Calls marked collective must be
+made by all ranks at the same point.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 48 52
+
+   * - Member
+     - Purpose
+   * - ``addComponent(name, law, bindsPlatelets)``
+     - Add a solid component with a ``hemo::PermeabilityLaw`` (owned
+       afterwards; ``LinearPermeability``, ``KozenyCarmanPermeability``,
+       ``DaviesPermeability``, ``ImpermeableLaw`` or a case's own). Returns
+       its index. Collective. Components of the configuration are added by
+       ``initializeCellfield()``; at a restart add the same ones before
+       ``loadCheckPoint()``.
+   * - ``component(name)``, ``componentName(i)``, ``numberOfComponents()``
+     - Look up components (fatal error for unknown names).
+   * - ``setSolidFraction(i, box, value)``, ``setSolidFraction(i, function)``
+     - Set the solid fraction (0 to 1) of component ``i`` in a box of absolute
+       lattice coordinates, or everywhere from ``function(x, y, z)``; then the
+       envelopes and the resistance are updated. Collective.
+   * - ``solidFraction(i)``, ``clotWall()``
+     - The fields (Palabos ``MultiScalarField3D``, same blocks and local
+       coordinates as the lattice). After changing them directly call
+       ``exchangeEnvelopes()`` (collective) and ``refreshResistance()``.
+   * - ``updateWalls()``
+     - Convert nodes at or above the wall resistance into clot walls.
+       ``iterate()`` calls it every ``wallUpdateEvery()`` iterations; call it
+       only when the particle envelopes are synchronised. Collective.
+   * - ``convertedNodes()``, ``pendingNodes()``, ``totalSolidVolume(i)``
+     - Converted nodes since the start, nodes the last update left pending
+       (all ranks), and the volume of a component [m\ :sup:`3`]
+       (collective).
 
 Output and checkpointing
 ------------------------

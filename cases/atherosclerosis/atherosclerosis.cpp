@@ -114,8 +114,7 @@ int main(int argc, char * argv[]) {
       defaultMultiBlockPolicy3D().getMultiBlockManagement(
           nx, ny, nz, extendedEnvelopeWidth), //voxelizedDomain->getMultiBlockManagement(),
       defaultMultiBlockPolicy3D().getBlockCommunicator(), defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      defaultMultiBlockPolicy3D().getMultiCellAccess<double, DESCRIPTOR>(),
-      new GuoExternalForceBGKdynamics<double, DESCRIPTOR>(1.0 / param::tau));
+      defaultMultiBlockPolicy3D().getMultiCellAccess<double, DESCRIPTOR>(), hemo::newFluidDynamics(*hemocell.cfg));
 
 
   pcout << "(PipeFlow) (Fluid) Setting up boundaries in Palabos Fluid Field" << endl;

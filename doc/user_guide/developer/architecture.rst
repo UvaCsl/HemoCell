@@ -89,6 +89,11 @@ One time step
    iterations): interpolate ``sv.v`` from the kernel nodes computed in step 3,
    then ``syncEnvelopes()``.
 #. **Solidification** (optional, if due).
+#. **Clot walls** (with a porous medium, every ``wallUpdateEvery()``
+   iterations, a multiple of the velocity update interval):
+   ``PorousMedium::updateWalls()`` turns nodes whose resistance reached the
+   wall resistance into bounce-back walls, on bulk and envelope, except nodes
+   that hold a cell vertex (``protectCells``); see :ref:`porous_medium`.
 #. **Advection.** ``position += v`` (Euler; Adams-Bashforth with
    ``HEMOCELL_MATERIAL_INTEGRATION=2``). Vertices whose nearest node is a wall
    node are deleted; their cell becomes incomplete.
@@ -271,13 +276,15 @@ Checkpoints
 ``saveCheckPoint()`` writes to ``<outputDirectory>/<checkpointDirectory>/``
 the lattice and particle field (``lattice.*``, ``particleField.*``, ``PRE_*``
 for a pre-inlet), the CEPAC, binding-site or interior-viscosity fields when
-enabled, and, last, ``checkpoint.xml``: the configuration under
+enabled, the porous medium's solid fractions (``porous_<component>.*``) and
+clot walls (``clotWall.*``), and, last, ``checkpoint.xml``: the configuration under
 ``<Checkpoint><hemocell>`` plus ``<General>`` with the iteration, output
 directory, number of cells, last output iteration and a build fingerprint
 (``LatticeLayout``: descriptor, number of populations and external scalars,
 size of ``T``; ``ParticleLayout``: size of the particle records and the
 compile-time features that change them; ``CellTypes``: name and vertex count
-in ``addCellType()`` order; ``dx``, ``dt``). Previous files, including
+in ``addCellType()`` order; ``dx``, ``dt``; with a porous medium
+``PorousMedium/Components``, ``WallResistance`` and ``Format``). Previous files, including
 ``checkpoint.xml``, are renamed to ``*.old`` first, and ``checkpoint.xml`` is
 written under a temporary name and renamed into place. A save that is
 interrupted therefore leaves no ``checkpoint.xml``; the previous checkpoint is

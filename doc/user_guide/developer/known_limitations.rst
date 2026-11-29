@@ -13,8 +13,8 @@ Load balancing
    (``hemocell_parmetis``), which currently does not compile: the
    per-block timers it reads were dropped from the Palabos patch. Without
    ParMETIS, ``doRestructure()`` only prints a warning. It is not supported
-   together with a pre-inlet or the CEPAC field, and has not been tested since
-   its fixes.
+   together with a pre-inlet, the CEPAC field or a porous medium, and has not
+   been tested since its fixes.
 
 Lees-Edwards boundary condition
    Only correct when the blocks on both sides of the shearing (z) boundary are
@@ -34,12 +34,49 @@ Interior viscosity
    Compiled only into ``hemocell_interior_viscosity``; not covered by the test
    suite.
 
+Porous medium
+   Not combined with interior viscosity (fatal error at set-up: interior
+   viscosity resets the dynamics of nodes inside cells) or load balancing; its
+   fields cover the domain lattice, not a pre-inlet. Clot walls stay walls.
+   Near walls its accuracy depends on ``tau``, see *Wall position depends on
+   tau* below and :ref:`porous_medium`.
+
 ``cases/``
    Research cases, some experimental or incompletely validated. Validate before
    treating them as reference behaviour.
 
 Numerical and modelling notes
 -----------------------------
+
+Wall position depends on tau
+   HemoCell uses BGK collision with half-way bounce-back walls. Bounce-back
+   puts the no-slip plane half-way between a wall node and its fluid
+   neighbour only at ``tau = 1/2 + sqrt(3)/4`` (about 0.93); otherwise the
+   effective wall is shifted, by an amount that grows with
+   ``16 tau^2 - 16 tau + 1`` (1 at ``tau = 1``, 25 at ``tau = 1.82``, the
+   ``tau`` of ``dx = 0.5`` µm, ``dt = 1e-7`` s with plasma viscosity). For
+   body-force-driven flow between plane walls with ``H`` fluid nodes the flow
+   rate comes out too high by about ``(16 tau^2 - 16 tau + 1) / (2 H^2)``
+   (measured: 0.50, 0.13, 0.03 % at ``tau = 1`` and 12, 3.1, 0.8 % at
+   ``tau = 1.82`` for ``H`` = 10, 20, 40; each wall about 0.2, 0.1, 0.05 nodes
+   further out at 1.82). Narrow gaps (a few micrometres at ``dx = 0.5`` µm),
+   stenoses and cells close to walls are affected most; curved walls are also
+   staircased.
+
+   The porous medium adds to it: near a wall, and at the contrast between drag
+   nodes and walls, its errors grow with ``tau`` in the same way. At
+   ``tau = 1.82`` the Brinkman profile with a 3-node boundary layer is 4 % off
+   (0.2 % at ``tau = 1``), and a slab of drag nodes just below the wall
+   resistance acts like a wall about one node deeper than the clot wall it
+   converts into (0.4 nodes at ``tau = 1``), so the flow rate of a 20-node gap
+   drops by about a quarter (11 %) at the conversion
+   (``tests/validation/porous``, V2 to V4).
+
+   A two-relaxation-time (TRT) collision with the "magic" parameter 3/16 would
+   make the wall position independent of ``tau``; HemoCell keeps BGK for its
+   lower cost (decision of 2026-11-29). To limit the error, choose ``dt`` so
+   that ``tau`` stays near 1, resolve narrow gaps with more nodes, and compare
+   flow rates between runs only at the same ``tau``.
 
 Repulsion
    The force is ``k * r_c / d`` along the line between two vertices of
@@ -103,4 +140,12 @@ Software constraints
 * Output is written as one HDF5 file per atomic block and output step; very
   large runs produce many small files. Most datasets are single precision.
 * Restarts need the same case code and cell types; the number of ranks may
-  change.
+  change. Continuing from a restart agrees with continuing the original run
+  to round-off, not bit for bit: the particles come back in another storage
+  order, which changes the summation order of force spreading.
+* The lattice communicates one envelope layer after ``initializeCellfield()``
+  (``changeEnvelopeWidth(1)``), so wall dynamics defined or made periodic after
+  it reach the first envelope layer only; the second keeps the background
+  dynamics. It does not affect the fluid of the bulk, but IBM kernels that
+  reach the second layer see such a wall node as fluid. Clot walls are set on
+  both layers.

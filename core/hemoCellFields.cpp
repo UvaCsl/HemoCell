@@ -26,6 +26,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <numeric>
 
 #include "hemoCellFields.h"
+#include "porousMedium.h"
 #include "hemocell.h"
 #include "readPositionsBloodCells.h"
 #include "constantConversion.h"
@@ -57,6 +58,7 @@ HemoCellFields::HemoCellFields(MultiBlockLattice3D<T, DESCRIPTOR> & lattice_, un
 }
 
 HemoCellFields::~HemoCellFields() {
+  delete porousMedium;
   if (CEPACfield) { delete CEPACfield; }
   if (immersedParticles) { delete immersedParticles; }
   for (HemoCellField * field : cellFields) { delete field; }
@@ -395,6 +397,12 @@ void HemoCellFields::saveCheckPointDescription(XMLreader * xmlr, unsigned int it
   xmlw["Checkpoint"]["General"]["BuildConfiguration"].set(std::string(HEMOCELL_BUILD_CONFIGURATION));
   xmlw["Checkpoint"]["General"]["dx"].set(param::dx, 17);
   xmlw["Checkpoint"]["General"]["dt"].set(param::dt, 17);
+  if (porousMedium) {
+    // Checked by PorousMedium::restore().
+    xmlw["Checkpoint"]["General"]["PorousMedium"]["Format"].set(1);
+    xmlw["Checkpoint"]["General"]["PorousMedium"]["Components"].set(porousMedium->componentRecord());
+    xmlw["Checkpoint"]["General"]["PorousMedium"]["WallResistance"].set(porousMedium->wallResistance(), 17);
+  }
 
   const std::string file = hemo::global.checkpointDirectory + "checkpoint.xml";
   global::mpi().barrier(); // all data files are complete
@@ -421,6 +429,16 @@ void HemoCellFields::checkCheckPointFingerprint(XMLreader & documentXML) {
           recorded ? "" : " (it records none; it was written before HemoCell recorded it)", ", this build has \"",
           latticeLayout(),
           "\"; its lattice files cannot be read by this build. Restart it with the version that wrote it.");
+  }
+
+  // A porous medium checkpoint holds fields that a run without one would drop.
+  bool porousCheckpoint = true;
+  try {
+    std::string components;
+    documentXML["Checkpoint"]["General"]["PorousMedium"]["Components"].read(components);
+  } catch (plb::PlbIOException & e) { porousCheckpoint = false; }
+  if (porousCheckpoint && !porousMedium) {
+    fatal("(Checkpoint) The checkpoint has a porous medium, this run has none (no <porousMedium> section).");
   }
 
   std::string layout, types;

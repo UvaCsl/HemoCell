@@ -18,4 +18,5 @@ If you just want to run a simulation, start with :ref:`from_source` and the
    overview
    units_and_scaling
    cell_model
+   porous_medium
    parallelism

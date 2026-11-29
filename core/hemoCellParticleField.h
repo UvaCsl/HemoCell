@@ -97,6 +97,19 @@ public:
   /// Discard the current particles and put back those kept by snapshotParticles().
   void restoreParticles();
   void populateBoundaryParticles();
+  /// Rebuild boundaryParticles from scratch after walls changed (clot walls,
+  /// PorousMedium::updateWalls()). Not collective.
+  void rebuildBoundaryParticles() {
+    boundaryParticles.clear();
+    populateBoundaryParticles();
+  }
+  /// Number of particles (envelope copies included) whose nearest lattice
+  /// node is the block-local node (x, y, z), which must lie in the block.
+  /// Rebuilds the particle grid if the particles changed. Not collective.
+  unsigned int particlesAtNode(plint x, plint y, plint z) {
+    if (!pg_up_to_date) { update_pg(); }
+    return particleGrid.count(particleGrid.index(x, y, z));
+  }
   void applyBoundaryRepulsionForce(bool resetFirst = false);
   void populateBindingSites(plb::Box3D & domain);
 

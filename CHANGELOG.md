@@ -8,6 +8,39 @@ In this changelog, we consider the following classes of changes:
 
 3.0 (unreleased)
 ----------------
+* Porous medium (work package 1 of `doc/plans/thrombus_porosity_scalars_plan.md`)
+  * `hemo::PorousMedium` (`helper/porousMedium.h`, `hemocell.porous()`),
+    created when the configuration has a `<porousMedium>` section: solid
+    components with permeability laws (`linear`, `kozenyCarman`, `davies`,
+    `impermeable`, or a `hemo::PermeabilityLaw` of the case), their solid
+    fractions per node, the resulting Darcy resistance `alpha = nu dt sum 1/K`
+    in the lattice, and the conversion of nodes at or above
+    `<wallResistance>` (default 1000, at most 1e4) into bounce-back clot
+    walls every `<wallUpdateEvery>` iterations, not while a cell vertex is in
+    them (`<protectCells>`). Fatal errors for unknown elements, invalid
+    values, Guo dynamics without the drag, and interior viscosity.
+  * Fluid outputs `OUTPUT_SOLID_FRACTION`, `OUTPUT_PERMEABILITY`,
+    `OUTPUT_CLOT_WALL`; checkpoints store the solid fractions and clot walls
+    (`porous_<component>.*`, `clotWall.*`) and check the components; a
+    checkpoint with a porous medium is refused by a run without one.
+  * All drivers that create their lattice themselves pass
+    `hemo::newFluidDynamics(*hemocell.cfg)` (unchanged results without a
+    porous medium). Load balancing is refused with a porous medium.
+  * Validation `tests/validation/porous` (V1 to V9): exact Darcy velocity for
+    resistances up to 1e4, Brinkman and two-layer channels, clot walls equal
+    to geometry walls bit for bit, stable step changes, the same fields on
+    any block decomposition, restarts with pending nodes. At the production
+    `tau = 1.82` BGK shifts the effective walls: the Brinkman profile is 4 %
+    off for a 3-node boundary layer and the flow rate of a 20-node channel
+    drops by about a quarter when its drag-node walls convert. HemoCell keeps
+    BGK; the tau-dependent wall position, also of plain walls, is described
+    in `doc/user_guide/developer/known_limitations.rst`.
+  * Test `Checkpoint.RestartContinuesToRoundOff`: a restart continues the
+    original run to round-off (it reorders the particles; not bit for bit).
+  * Palabos patch (`patch/palabos.patch`): the single-process checkpoint
+    writer took `&data[0]` of an empty block (e.g. a particle block without
+    particles), undefined behaviour found by UBSan in a cell-free porous
+    checkpoint; empty blocks now write nothing.
 * Porous-medium groundwork (work package 0 of
   `doc/plans/thrombus_porosity_scalars_plan.md`; the same arithmetic as
   before: bit-identical results when built with `-ffp-contract=off`, equal to

@@ -130,6 +130,13 @@ constexpr int OUTPUT_INTERIOR_POINTS = 15;
 constexpr int OUTPUT_SHEAR_RATE = 16;
 constexpr int OUTPUT_STRAIN_RATE = 17;
 constexpr int OUTPUT_RES_TIME = 18;
+/// Fluid: solid fraction of every porous component (datasets SolidFraction_<name>).
+constexpr int OUTPUT_SOLID_FRACTION = 30;
+/// Fluid: permeability K [m^2] from the solid fractions (SI output; infinite
+/// in free fluid, 0 in walls), or the resistance alpha (lattice-unit output).
+constexpr int OUTPUT_PERMEABILITY = 31;
+/// Fluid: 1 in clot walls (nodes converted by the porous medium), else 0.
+constexpr int OUTPUT_CLOT_WALL = 32;
 } // namespace hemo
 
 #ifndef T

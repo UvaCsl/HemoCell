@@ -184,8 +184,18 @@ void HemoCell::initializeCellfield() {
   lattice->getMultiBlockManagement().changeEnvelopeWidth(1);
   lattice->signalPeriodicity();
 
+  if (porousMediumEnabled(*cfg)) { cellfields->porousMedium = new PorousMedium(*cellfields, *cfg); }
+
   // Correct place for init
   loadBalancer = new LoadBalancer(*this);
+}
+
+PorousMedium & HemoCell::porous() {
+  if (!cellfields || !cellfields->porousMedium) {
+    fatal("(HemoCell) There is no porous medium: add a <porousMedium> section to the configuration and call "
+          "initializeCellfield() first.");
+  }
+  return *cellfields->porousMedium;
 }
 
 void HemoCell::setOutputs(string name, vector<int> outputs) {
@@ -214,6 +224,7 @@ void HemoCell::setSystemPeriodicity(unsigned int axis, bool bePeriodic) {
   }
   lattice->periodicity().toggle(axis, bePeriodic);
   cellfields->immersedParticles->periodicity().toggle(axis, bePeriodic);
+  if (cellfields->porousMedium) { cellfields->porousMedium->setPeriodicity(axis, bePeriodic); }
   cellfields->InitAfterLoadCheckpoint();
 }
 
@@ -273,7 +284,11 @@ void HemoCell::loadParticles() {
 
 void HemoCell::loadCheckPoint() {
   hlog << "(HemoCell) (Saving Functions) Loading Checkpoint" << endl;
+  // The geometry walls of the case, before the lattice of the checkpoint
+  // brings back the clot walls as well.
+  if (cellfields->porousMedium) { cellfields->porousMedium->captureGeometryWalls(); }
   cellfields->load(documentXML, iter, cfg);
+  if (cellfields->porousMedium) { cellfields->porousMedium->restore(*documentXML); }
   if (global.enableSolidifyMechanics) { bindingFieldHelper::restore(*cellfields); }
   if (global.enableInteriorViscosity) { InteriorViscosityHelper::restore(*cellfields); }
 }
@@ -283,6 +298,7 @@ void HemoCell::saveCheckPoint() {
   cellfields->save(documentXML, iter, cfg);
   if (global.enableSolidifyMechanics) { bindingFieldHelper::get(*cellfields).checkpoint(); }
   if (global.enableInteriorViscosity) { InteriorViscosityHelper::get(*cellfields).checkpoint(); }
+  if (cellfields->porousMedium) { cellfields->porousMedium->checkpoint(); }
   // Last, so that an interrupted save leaves no checkpoint.xml (the previous
   // checkpoint is complete in the .old files).
   cellfields->saveCheckPointDescription(documentXML, iter);
@@ -297,6 +313,7 @@ void HemoCell::writeOutput() {
   //save Residence time
   //Needs to be used before LastOutputAT is updated
   cellfields->updateResidenceTime((iter - lastOutputAt));
+  if (cellfields->porousMedium) { cellfields->porousMedium->logStatus(); }
 
 
   lastOutput = global.statistics.elapsed();
@@ -421,6 +438,14 @@ void HemoCell::iterate() {
     cellfields->prepareSolidification();
     cellfields->syncEnvelopes();
     cellfields->solidifyCells();
+    global.statistics.getCurrent().stop();
+  }
+
+  // Porous nodes whose resistance reached the wall resistance become clot
+  // walls (at steps with synchronised particle envelopes, see sanityCheck()).
+  if (cellfields->porousMedium && iter % cellfields->porousMedium->wallUpdateEvery() == 0) {
+    global.statistics.getCurrent()["porousWallUpdate"].start();
+    cellfields->porousMedium->updateWalls();
     global.statistics.getCurrent().stop();
   }
   // ### 5 ###
@@ -760,6 +785,26 @@ void HemoCell::sanityCheck() {
             cellfields->interiorViscosityEntireGridTimescale,
             ") are not multiples of the particle velocity update interval (",
             cellfields->particleVelocityUpdateTimescale, ").");
+    }
+  }
+
+  // The wall update needs synchronised particle envelopes (cell vertices
+  // protect nodes from conversion) and runs after the particle update.
+  if (PorousMedium * porous = cellfields->porousMedium) {
+    if (porous->wallUpdateEvery() == 0) { porous->setWallUpdateEvery(cellfields->particleVelocityUpdateTimescale); }
+    if (porous->wallUpdateEvery() % plint(cellfields->particleVelocityUpdateTimescale) != 0) {
+      fatal("The porous wall update interval (", porous->wallUpdateEvery(),
+            ") is not a multiple of the particle velocity update interval (",
+            cellfields->particleVelocityUpdateTimescale, ").");
+    }
+    hlog << "(HemoCell) (SanityCheck) Porous medium: walls are updated every " << porous->wallUpdateEvery()
+         << " iterations." << endl;
+  }
+  for (int output : cellfields->desiredFluidOutputVariables) {
+    if (!cellfields->porousMedium &&
+        (output == OUTPUT_SOLID_FRACTION || output == OUTPUT_PERMEABILITY || output == OUTPUT_CLOT_WALL)) {
+      fatal("A porous-medium fluid output (OUTPUT_SOLID_FRACTION, OUTPUT_PERMEABILITY, OUTPUT_CLOT_WALL) is "
+            "requested, but the configuration has no <porousMedium>.");
     }
   }
 

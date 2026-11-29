@@ -27,6 +27,7 @@ namespace hemo {
 class HemoCellFields;
 class bindingFieldHelper;
 class InteriorViscosityHelper;
+class PorousMedium;
 }
 #include "hemoCellParticleField.h"
 #include "genericFunctions.h"
@@ -318,6 +319,9 @@ public:
   /// InteriorViscosityHelper::get(); owned (and deleted) by this object.
   bindingFieldHelper * bindingHelper = 0;
   InteriorViscosityHelper * interiorViscosityHelper = 0;
+  /// The porous medium, created by HemoCell::initializeCellfield() if the
+  /// configuration has `<porousMedium>` (else 0); owned by this object.
+  PorousMedium * porousMedium = 0;
 
   plb::CommunicationStructure3D * large_communicator = 0;
 
