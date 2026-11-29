@@ -28,6 +28,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "multiBlock/multiDataField3D.h"
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -195,6 +196,59 @@ public:
   plb::MultiScalarField3D<int> & clotWall() { return *clotWalls; }
 
   /**
+   * @brief Binding nodes (1), bulk and envelope of every block: the wall
+   * binding sites of the case (addWallBindingSites()) and the nodes whose
+   * solid fraction, summed over the components that bind platelets, reaches
+   * bindingSolidFraction(). Recomputed by refreshResistance().
+   */
+  plb::MultiScalarField3D<int> & bindingNodes() { return *bindingFlags; }
+  /// The binding nodes of the local block @p blockId (block-local coordinates, bulk and envelope).
+  const std::vector<plb::Dot3D> & bindingNodeList(plint blockId) const;
+  /**
+   * @brief Mark the wall nodes inside @p domain (absolute lattice coordinates)
+   * that have a non-wall neighbour (of the 26) as binding sites, then
+   * refresh the binding nodes. Collective.
+   */
+  void addWallBindingSites(const plb::Box3D & domain);
+  /// `<bindingSolidFraction>`; +infinity if not set (deposited material does not bind).
+  T bindingSolidFraction() const { return phiBinding; }
+  /// `<repulsionSolidFraction>`; +infinity if not set (only walls repel cells).
+  T repulsionSolidFraction() const { return phiRepulsion; }
+  /**
+   * @brief Per node of the local block @p blockId (index (x Ny + y) Nz + z,
+   * bulk and envelope), 1 where the solid fraction of all components reaches
+   * repulsionSolidFraction(): such nodes are added to the wall-repulsion list
+   * like walls. nullptr if `<repulsionSolidFraction>` is not set.
+   */
+  const std::vector<char> * repulsiveNodes(plint blockId) const;
+
+  /**
+   * @brief Add @p amount to the solid fraction of @p component at the
+   * block-local node (x, y, z) of the local block @p blockId, at most up to
+   * 1. Not collective; call exchangeEnvelopes() and refreshResistance()
+   * afterwards (the binding step does).
+   * @return the amount added (less than @p amount where the node fills up)
+   */
+  T addSolidFraction(int component, plint blockId, plint x, plint y, plint z, T amount);
+  /**
+   * @brief Accumulate the cells bound in one binding step, per cell type
+   * (index of the type), and the solid volume they deposited [m^3]; each
+   * rank passes its own counts. Collective (sums over ranks).
+   */
+  void countBoundCells(std::vector<plint> boundPerType, double depositedVolume);
+  /// Cells bound since the start (restored at a restart), per cell type.
+  const std::vector<plint> & boundCells() const { return bound; }
+  /// Solid volume deposited by bound cells since the start [m^3].
+  double depositedSolidVolume() const { return deposited; }
+  /**
+   * @brief Append a line to csv/bound_cells.csv in the output directory
+   * (iteration, time [s], bound cells per type, deposited volume and solid
+   * volume per component [m^3]); writes the header if the file is new.
+   * Collective (solid volumes); rank 0 writes.
+   */
+  void writeBoundCellsCSV(plint iteration);
+
+  /**
    * @brief Set the solid fraction of @p component to @p value in the nodes
    * of @p domain (absolute lattice coordinates), then exchange envelopes and
    * refresh the resistance. Collective.
@@ -253,6 +307,8 @@ public:
 
   /// Comma-separated `name:law` of the components, for checkpoint.xml.
   std::string componentRecord() const;
+  /// Comma-separated bound cells per cell type, for checkpoint.xml.
+  std::string boundCellsRecord() const;
   /// Save the solid fractions and clot walls into the checkpoint directory (previous files renamed to .old). Collective.
   void checkpoint();
   /**
@@ -279,11 +335,26 @@ private:
   /// Give the flagged nodes of every local block (bulk and envelope) bounce-back dynamics; true for blocks that changed.
   std::vector<bool> applyClotWalls();
   void rebuildCaches(const std::vector<bool> & changed);
+  /// Binding nodes, their lists and the repulsive nodes from the (exchanged) fields; true for blocks whose repulsive nodes changed.
+  std::vector<bool> refreshBindingAndRepulsion();
+  size_t localIndex(plint blockId) const;
   void logSettings();
 
   HemoCellFields & fields;
   std::vector<Component> components;
   std::unique_ptr<plb::MultiScalarField3D<int>> clotWalls;
+  /// Wall binding sites set by the case (checkpointed).
+  std::unique_ptr<plb::MultiScalarField3D<int>> bindingSites;
+  /// Binding nodes, derived from bindingSites and the solid fractions.
+  std::unique_ptr<plb::MultiScalarField3D<int>> bindingFlags;
+  /// Index of a local block in getLocalInfo().getBlocks() of the fields.
+  std::map<plint, size_t> blockIndex;
+  /// Per local block: binding nodes, and repulsive nodes (empty without `<repulsionSolidFraction>`).
+  std::vector<std::vector<plb::Dot3D>> bindingLists;
+  std::vector<std::vector<char>> repulsive;
+  T phiBinding, phiRepulsion;
+  std::vector<plint> bound;
+  double deposited = 0;
   /// Per local block (order of getLocalInfo().getBlocks()), 1 for geometry walls; valid once geometryCaptured.
   std::vector<std::vector<char>> geometryWalls;
   bool geometryCaptured = false;

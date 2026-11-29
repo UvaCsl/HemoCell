@@ -177,11 +177,15 @@ public:
    */
   PorousMedium & porous();
 
-  //Enable solidify mechanics of a celltype
-  void enableSolidifyMechanics(std::string name) {
-    hlog << "(HemoCell) Enabling Solidify Mechanics for " << name << " mechanical model" << std::endl;
-    (*cellfields)[name]->doSolidifyMechanics = true;
-  }
+  /**
+   * @brief Let the cells of type @p name bind (solidify): a cell with a vertex
+   * near a binding node, at a shear rate in its window, is removed and its
+   * volume deposited as solid fraction of a porous component (see
+   * HemoCellField::readBindingSettings() for the settings of its XML file).
+   * Needs a porous medium and `<parameters><enableSolidifyMechanics>1`; the
+   * binding step runs every setSolidifyTimeScaleSeperation() iterations.
+   */
+  void enableSolidifyMechanics(std::string name);
 
   /**
    * @brief Interpolate the fluid velocity to the vertices (and synchronise the
@@ -196,7 +200,8 @@ public:
   /// equal to its interval.
   void setRepulsionTimeScaleSeperation(unsigned int separation);
 
-  /// Run the solidification step every `separation` iterations (default 1).
+  /// Run the binding step every `separation` iterations: a multiple of the
+  /// particle velocity update interval, whose value is the default (or 0).
   void setSolidifyTimeScaleSeperation(unsigned int separation);
 
   /// Interior viscosity: update the nodes near membranes every `separation`

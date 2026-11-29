@@ -26,6 +26,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 namespace hemo {
 class HemoCellParticleField;
+class PorousMedium;
 }
 
 #include "hemoCellFields.h"
@@ -111,12 +112,28 @@ public:
     return particleGrid.count(particleGrid.index(x, y, z));
   }
   void applyBoundaryRepulsionForce(bool resetFirst = false);
-  void populateBindingSites(plb::Box3D & domain);
 
-  T eigenValueFromCell(plb::Cell<T, DESCRIPTOR> & cell);
 
-  void solidifyCells();
-  void prepareSolidification();
+  /**
+   * @brief Binding, step 1: flag (sv.solidify) the particles of this block's
+   * bulk (owned, no envelope copies) of cell types that bind and are within
+   * their binding distance of a binding node, at a shear rate in their
+   * window at their nearest node. Not collective; syncEnvelopes() then
+   * spreads the flags to the copies.
+   * @param[in] radius search radius around binding nodes [lattice nodes], at least the largest binding distance
+   * @return number of particles flagged
+   */
+  plint flagBindingParticles(PorousMedium & porous, plint radius);
+  /**
+   * @brief Binding, step 3: for every cell with a flagged vertex, deposit
+   * (if it is complete here) its nodes (CellMechanics::bindingMechanics(), or
+   * the node nearest its centroid if it encloses none) that lie in this
+   * block's bulk, and remove all its particles from this block. Not
+   * collective; the caller exchanges and refreshes the porous fields.
+   * @param[in,out] boundPerType cells bound, per type, counted by the block whose bulk holds their centroid
+   * @param[in,out] volume deposited solid volume [m^3]
+   */
+  void depositBoundCells(PorousMedium & porous, std::vector<plint> & boundPerType, double & volume);
 
   void setlocalDomain(plb::Box3D & localDomain_);
 
@@ -257,8 +274,6 @@ public:
   plb::Box3D localDomain;
 
   //These should be edited through the helper/solidifyField.h functions
-  std::set<plb::Dot3D> bindingSites;
-  plb::ScalarField3D<bool> * bindingField = 0;
 };
 
 }

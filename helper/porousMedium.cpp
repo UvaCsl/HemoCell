@@ -28,6 +28,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "palabos3D.hh"
 
 #include <cctype>
+#include <fstream>
 #include <cmath>
 #include <limits>
 #include <set>
@@ -212,7 +213,8 @@ PorousMedium::PorousMedium(HemoCellFields & fields_, Config & cfg) : fields(fiel
   nuDt = param::nu_p * param::dt;
 
   XMLElement section = cfg["porousMedium"];
-  checkChildren(section, {"wallResistance", "wallUpdateEvery", "protectCells", "component"});
+  checkChildren(section, {"wallResistance", "wallUpdateEvery", "protectCells", "bindingSolidFraction",
+                          "repulsionSolidFraction", "component"});
   alphaWall = readOptional<T>(section, "wallResistance", defaultWallResistance);
   if (!(alphaWall > 0) || alphaWall > validatedWallResistance) {
     fatal("(PorousMedium) ", section.path(), "/wallResistance must be positive and at most ", validatedWallResistance,
@@ -226,8 +228,17 @@ PorousMedium::PorousMedium(HemoCellFields & fields_, Config & cfg) : fields(fiel
     updateEvery = every;
   }
   protect = readOptional<bool>(section, "protectCells", true);
+  phiBinding = readOptional<T>(section, "bindingSolidFraction", infinity);
+  phiRepulsion = readOptional<T>(section, "repulsionSolidFraction", infinity);
+  if (phiBinding != infinity) { requireFraction(phiBinding, section.path() + "/bindingSolidFraction"); }
+  if (phiRepulsion != infinity) { requireFraction(phiRepulsion, section.path() + "/repulsionSolidFraction"); }
 
   clotWalls.reset(newField<int>(0));
+  bindingSites.reset(newField<int>(0));
+  bindingFlags.reset(newField<int>(0));
+  const std::vector<plint> & localBlocks = clotWalls->getLocalInfo().getBlocks();
+  for (size_t i = 0; i < localBlocks.size(); i++) { blockIndex[localBlocks[i]] = i; }
+  bindingLists.resize(localBlocks.size());
   // The fields and the lattice must have the same blocks with the same
   // local coordinates (same management, same envelope width).
   for (plint bid : clotWalls->getLocalInfo().getBlocks()) {
@@ -373,6 +384,7 @@ void PorousMedium::setSolidFraction(int c, const std::function<T(plint, plint, p
 void PorousMedium::exchangeEnvelopes() {
   for (Component & c : components) { c.phi->duplicateOverlaps(plb::modif::staticVariables); }
   clotWalls->duplicateOverlaps(plb::modif::staticVariables);
+  bindingSites->duplicateOverlaps(plb::modif::staticVariables);
 }
 
 T PorousMedium::resistance(const T * phi) const {
@@ -412,6 +424,153 @@ void PorousMedium::refreshResistance() {
       }
     }
   }
+  rebuildCaches(refreshBindingAndRepulsion());
+}
+
+size_t PorousMedium::localIndex(plint blockId) const {
+  std::map<plint, size_t>::const_iterator at = blockIndex.find(blockId);
+  if (at == blockIndex.end()) {
+    fatal("(PorousMedium) Block ", blockId, " is not a local block of the porous medium.");
+  }
+  return at->second;
+}
+
+const std::vector<plb::Dot3D> & PorousMedium::bindingNodeList(plint blockId) const {
+  return bindingLists[localIndex(blockId)];
+}
+
+const std::vector<char> * PorousMedium::repulsiveNodes(plint blockId) const {
+  if (repulsive.empty()) { return nullptr; }
+  return &repulsive[localIndex(blockId)];
+}
+
+std::vector<bool> PorousMedium::refreshBindingAndRepulsion() {
+  plb::MultiBlockLattice3D<T, DESCRIPTOR> & lattice = *fields.hemocell.domain_lattice;
+  const std::vector<plint> & blocks = clotWalls->getLocalInfo().getBlocks();
+  std::vector<bool> changed(blocks.size(), false);
+  const bool withRepulsion = phiRepulsion != infinity;
+  if (withRepulsion && repulsive.empty()) { repulsive.resize(blocks.size()); }
+  const size_t n = components.size();
+  std::vector<const plb::ScalarField3D<T> *> phi(n);
+  for (size_t i = 0; i < blocks.size(); i++) {
+    const plb::BlockLattice3D<T, DESCRIPTOR> & block = lattice.getComponent(blocks[i]);
+    const plb::ScalarField3D<int> & sites = bindingSites->getComponent(blocks[i]);
+    plb::ScalarField3D<int> & flags = bindingFlags->getComponent(blocks[i]);
+    for (size_t c = 0; c < n; c++) { phi[c] = &components[c].phi->getComponent(blocks[i]); }
+    std::vector<plb::Dot3D> & list = bindingLists[i];
+    list.clear();
+    std::vector<char> * dense = withRepulsion ? &repulsive[i] : nullptr;
+    if (dense && dense->size() != size_t(block.getNx() * block.getNy() * block.getNz())) {
+      dense->assign(block.getNx() * block.getNy() * block.getNz(), 0);
+    }
+    size_t index = 0;
+    for (plint x = 0; x < block.getNx(); x++) {
+      for (plint y = 0; y < block.getNy(); y++) {
+        for (plint z = 0; z < block.getNz(); z++, index++) {
+          T binding = 0, total = 0;
+          for (size_t c = 0; c < n; c++) {
+            const T value = phi[c]->get(x, y, z);
+            total += value;
+            if (components[c].bindsPlatelets) { binding += value; }
+          }
+          const int flag = sites.get(x, y, z) || binding >= phiBinding;
+          flags.get(x, y, z) = flag;
+          if (flag) { list.push_back(plb::Dot3D(x, y, z)); }
+          if (dense) {
+            const char value = !block.get(x, y, z).getDynamics().isBoundary() && total >= phiRepulsion;
+            if ((*dense)[index] != value) {
+              (*dense)[index] = value;
+              changed[i] = true;
+            }
+          }
+        }
+      }
+    }
+  }
+  return changed;
+}
+
+void PorousMedium::addWallBindingSites(const plb::Box3D & domain) {
+  plb::MultiBlockLattice3D<T, DESCRIPTOR> & lattice = *fields.hemocell.domain_lattice;
+  for (plint bid : bindingSites->getLocalInfo().getBlocks()) {
+    plb::SmartBulk3D bulk(bindingSites->getMultiBlockManagement(), bid);
+    plb::Box3D inside;
+    if (!plb::intersect(bulk.getBulk(), domain, inside)) { continue; }
+    const plb::Box3D local = bulk.toLocal(inside);
+    const plb::BlockLattice3D<T, DESCRIPTOR> & block = lattice.getComponent(bid);
+    plb::ScalarField3D<int> & sites = bindingSites->getComponent(bid);
+    for (plint x = local.x0; x <= local.x1; x++) {
+      for (plint y = local.y0; y <= local.y1; y++) {
+        for (plint z = local.z0; z <= local.z1; z++) {
+          if (!block.get(x, y, z).getDynamics().isBoundary()) { continue; }
+          bool nextToFluid = false;
+          for (plint i = -1; i <= 1 && !nextToFluid; i++) {
+            for (plint j = -1; j <= 1 && !nextToFluid; j++) {
+              for (plint k = -1; k <= 1 && !nextToFluid; k++) {
+                const plint xx = x + i, yy = y + j, zz = z + k;
+                if (xx < 0 || yy < 0 || zz < 0 || xx >= block.getNx() || yy >= block.getNy() || zz >= block.getNz()) {
+                  continue;
+                }
+                nextToFluid = !block.get(xx, yy, zz).getDynamics().isBoundary();
+              }
+            }
+          }
+          if (nextToFluid) { sites.get(x, y, z) = 1; }
+        }
+      }
+    }
+  }
+  exchangeEnvelopes();
+  refreshResistance();
+}
+
+T PorousMedium::addSolidFraction(int c, plint blockId, plint x, plint y, plint z, T amount) {
+  checkIndex(c, numberOfComponents());
+  T & phi = components[c].phi->getComponent(blockId).get(x, y, z);
+  const T added = std::min(amount, T(1) - phi);
+  if (added > 0) { phi += added; }
+  return added > 0 ? added : 0;
+}
+
+void PorousMedium::countBoundCells(std::vector<plint> perType, double volume) {
+  perType.resize(fields.size(), 0);
+  plb::global::mpi().allReduceVect(perType, MPI_SUM);
+  plb::global::mpi().reduceAndBcast(volume, MPI_SUM);
+  if (bound.size() < perType.size()) { bound.resize(perType.size(), 0); }
+  for (size_t t = 0; t < perType.size(); t++) { bound[t] += perType[t]; }
+  deposited += volume;
+}
+
+std::string PorousMedium::boundCellsRecord() const {
+  std::ostringstream record;
+  for (unsigned int t = 0; t < fields.size(); t++) {
+    record << (t ? "," : "") << fields[t]->getIdentifier() << ":" << (t < bound.size() ? bound[t] : 0);
+  }
+  return record.str().empty() ? "none" : record.str();
+}
+
+void PorousMedium::writeBoundCellsCSV(plint iteration) {
+  std::vector<T> volumes;
+  for (int c = 0; c < numberOfComponents(); c++) { volumes.push_back(totalSolidVolume(c)); }
+  if (!plb::global::mpi().isMainProcessor()) { return; }
+  const std::string directory = plb::global::directories().getOutputDir() + "/csv/";
+  mkpath(directory.c_str(), 0777);
+  const std::string file = directory + "bound_cells.csv";
+  const bool header = !file_exists(file);
+  std::ofstream out(file.c_str(), std::ios::app);
+  out.precision(10);
+  if (header) {
+    out << "iteration,time";
+    for (unsigned int t = 0; t < fields.size(); t++) { out << ",bound_" << fields[t]->getIdentifier(); }
+    out << ",deposited_volume";
+    for (const Component & c : components) { out << ",volume_" << c.name; }
+    out << "\n";
+  }
+  out << iteration << "," << iteration * param::dt;
+  for (unsigned int t = 0; t < fields.size(); t++) { out << "," << (t < bound.size() ? bound[t] : 0); }
+  out << "," << deposited;
+  for (T v : volumes) { out << "," << v; }
+  out << "\n";
 }
 
 void PorousMedium::captureGeometryWalls() {
@@ -532,6 +691,8 @@ void PorousMedium::setWallUpdateEvery(plint iterations) {
 void PorousMedium::setPeriodicity(int axis, bool periodic) {
   for (Component & c : components) { c.phi->periodicity().toggle(axis, periodic); }
   clotWalls->periodicity().toggle(axis, periodic);
+  bindingSites->periodicity().toggle(axis, periodic);
+  bindingFlags->periodicity().toggle(axis, periodic);
 }
 
 std::string PorousMedium::componentRecord() const {
@@ -549,6 +710,7 @@ void PorousMedium::checkpoint() {
   std::vector<std::string> names;
   for (const Component & c : components) { names.push_back("porous_" + c.name); }
   names.push_back("clotWall");
+  names.push_back("bindingSites");
   if (plb::global::mpi().isMainProcessor()) {
     for (const std::string & name : names) {
       renameFileToDotOld(directory + name + ".dat");
@@ -557,16 +719,39 @@ void PorousMedium::checkpoint() {
   }
   for (Component & c : components) { plb::parallelIO::save(*c.phi, directory + "porous_" + c.name, true); }
   plb::parallelIO::save(*clotWalls, directory + "clotWall", true);
+  plb::parallelIO::save(*bindingSites, directory + "bindingSites", true);
 }
 
 void PorousMedium::restore(plb::XMLreader & checkpointXML) {
   std::string record;
   T checkpointWallResistance = alphaWall;
+  std::string boundRecord = "none";
   try {
     checkpointXML["Checkpoint"]["General"]["PorousMedium"]["Components"].read(record);
     checkpointXML["Checkpoint"]["General"]["PorousMedium"]["WallResistance"].read(checkpointWallResistance);
   } catch (plb::PlbIOException & e) {
     fatal("(PorousMedium) The checkpoint has no porous medium (it was written without <porousMedium>).");
+  }
+  // Checkpoints written before binding deposited solid fraction have no counters.
+  deposited = 0;
+  try {
+    checkpointXML["Checkpoint"]["General"]["PorousMedium"]["BoundCells"].read(boundRecord);
+    checkpointXML["Checkpoint"]["General"]["PorousMedium"]["DepositedVolume"].read(deposited);
+  } catch (plb::PlbIOException & e) { boundRecord = "none"; }
+  // "type:count,..." in cell-type order, as boundCellsRecord() writes it.
+  bound.assign(fields.size(), 0);
+  boundRecord = trimmed(boundRecord);
+  if (boundRecord != "none") {
+    std::istringstream entries(boundRecord);
+    std::string entry;
+    unsigned int t = 0;
+    while (std::getline(entries, entry, ',')) {
+      const std::string::size_type colon = entry.rfind(':');
+      if (colon == std::string::npos || t >= fields.size() || entry.substr(0, colon) != fields[t]->getIdentifier()) {
+        fatal("(PorousMedium) The checkpoint's bound-cell counters \"", boundRecord, "\" do not match the cell types.");
+      }
+      bound[t++] = std::stol(entry.substr(colon + 1));
+    }
   }
   record = trimmed(record);
   if (record != componentRecord()) {
@@ -591,6 +776,14 @@ void PorousMedium::restore(plb::XMLreader & checkpointXML) {
   }
   for (Component & c : components) { plb::parallelIO::load(directory + "porous_" + c.name, *c.phi, true); }
   plb::parallelIO::load(directory + "clotWall", *clotWalls, true);
+  // Checkpoints written before binding used the porous medium have no binding sites.
+  if (file_exists(directory + "bindingSites.dat") && file_exists(directory + "bindingSites.plb")) {
+    plb::parallelIO::load(directory + "bindingSites", *bindingSites, true);
+  } else {
+    hlog << "(PorousMedium) The checkpoint has no binding sites; the binding sites set before loadCheckPoint() are "
+            "kept."
+         << std::endl;
+  }
   exchangeEnvelopes();
   rebuildCaches(applyClotWalls());
 
@@ -626,11 +819,20 @@ void PorousMedium::logStatus() {
   const T dx3 = param::dx * param::dx * param::dx;
   hlog << "(PorousMedium) Clot walls: " << converted << " nodes converted (" << converted * dx3 << " m^3), "
        << converted - convertedAtLastLog << " since the last output; " << pending
-       << " nodes pending (at the wall resistance, holding a cell vertex)." << std::endl;
+       << " nodes pending (at the wall resistance, holding a cell vertex). Bound cells: " << boundCellsRecord()
+       << ", deposited " << deposited << " m^3." << std::endl;
   convertedAtLastLog = converted;
 }
 
 void PorousMedium::logSettings() {
+  if (phiBinding != infinity) {
+    hlog << "(PorousMedium) Nodes bind platelets from a solid fraction of " << phiBinding
+         << " of the components that bind platelets." << std::endl;
+  }
+  if (phiRepulsion != infinity) {
+    hlog << "(PorousMedium) Nodes repel cells like walls (with wall repulsion) from a solid fraction of "
+         << phiRepulsion << "." << std::endl;
+  }
   hlog << "(PorousMedium) Wall resistance alpha_wall = " << alphaWall << ": nodes with a permeability below nu dt / "
        << "alpha_wall = " << nuDt / alphaWall << " m^2 become bounce-back walls at the next wall update"
        << (protect ? " (not while a cell vertex is in them)" : "") << "." << std::endl;

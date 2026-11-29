@@ -25,7 +25,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define HEMOCELLFIELDS_H
 namespace hemo {
 class HemoCellFields;
-class bindingFieldHelper;
 class InteriorViscosityHelper;
 class PorousMedium;
 }
@@ -210,15 +209,29 @@ public:
   /// Add boundary particles on the fluid-solid boundary
   void populateBoundaryParticles();
 
-  /// Add bindingSites
+  /**
+   * @brief Mark the wall nodes next to fluid inside @p box (absolute lattice
+   * coordinates; all if null) as binding sites of the porous medium
+   * (PorousMedium::addWallBindingSites()). Fatal error without a porous
+   * medium. Collective.
+   */
   void populateBindingSites(plb::Box3D * box = 0);
 
   /// Delete non local particles (do not delete in envelopesize)
   void deleteNonLocalParticles(int envelope);
 
-  /// Conditionally solidify cells if requested
-  void solidifyCells();
-  void prepareSolidification();
+  /**
+   * @brief The binding step (plan, section 3.4): owners flag the particles of
+   * binding cell types near binding nodes, syncEnvelopes() spreads the
+   * flags, every block deposits the flagged complete cells into the solid
+   * fraction of its bulk nodes and removes all their particles, and the
+   * porous fields are exchanged and refreshed; bound cells are counted.
+   * If no particle is flagged on any rank, only the flagging and one
+   * reduction are done.
+   * Collective; HemoCell::iterate() calls it every solidifyTimescale
+   * iterations (a multiple of the particle velocity update interval).
+   */
+  void bindCells();
 
   /// increment cell residence time
   void updateResidenceTime(unsigned int rtime);
@@ -266,7 +279,9 @@ public:
   ///Timescale seperation for the velocity interpolation from the fluid to the particle
   pluint particleVelocityUpdateTimescale = 1;
 
-  pluint solidifyTimescale = 1;
+  /// Interval of the binding step (bindCells()); 0: the particle velocity update
+  /// interval (set in HemoCell::sanityCheck()).
+  pluint solidifyTimescale = 0;
 
   pluint interiorViscosityTimescale = 1;
   pluint interiorViscosityEntireGridTimescale = 1;
@@ -315,9 +330,8 @@ public:
   }
   unsigned int max_neighbours = 0;
 
-  /// Helpers created on first use through bindingFieldHelper::get() and
-  /// InteriorViscosityHelper::get(); owned (and deleted) by this object.
-  bindingFieldHelper * bindingHelper = 0;
+  /// Helper created on first use through InteriorViscosityHelper::get();
+  /// owned (and deleted) by this object.
   InteriorViscosityHelper * interiorViscosityHelper = 0;
   /// The porous medium, created by HemoCell::initializeCellfield() if the
   /// configuration has `<porousMedium>` (else 0); owned by this object.
@@ -406,10 +420,6 @@ public:
     void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);
     HemoPopulateBoundaryParticles * clone() const;
   };
-  class HemoPopulateBindingSites : public HemoCellFunctional {
-    void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);
-    HemoPopulateBindingSites * clone() const;
-  };
   class HemoDeleteNonLocalParticles : public HemoCellFunctional {
     void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);
     HemoDeleteNonLocalParticles * clone() const;
@@ -417,14 +427,6 @@ public:
   public:
     int envelopeSize;
     HemoDeleteNonLocalParticles(int envelope_) : envelopeSize(envelope_) {}
-  };
-  class HemoSolidifyCells : public HemoCellFunctional {
-    void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);
-    HemoSolidifyCells * clone() const;
-  };
-  class HemoPrepareSolidification : public HemoCellFunctional {
-    void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);
-    HemoPrepareSolidification * clone() const;
   };
   class HemoupdateResidenceTime : public HemoCellFunctional {
     void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);

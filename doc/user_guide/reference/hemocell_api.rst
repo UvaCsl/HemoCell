@@ -154,9 +154,17 @@ Optional physics
        ``timestep`` in iterations, equal to the cell–cell repulsion interval if
        both are enabled).
    * - ``enableSolidifyMechanics(name)``
-     - Enable solidification (clotting) for a cell type; needs
-       ``<parameters><enableSolidifyMechanics>1`` in the configuration. Part of
-       every library build.
+     - Let the cells of a type bind (:ref:`binding`): reads the binding
+       settings of its material file. Needs a porous medium and
+       ``<parameters><enableSolidifyMechanics>1``; part of every library
+       build.
+   * - ``setSolidifyTimeScaleSeperation(n)``
+     - Run the binding step every ``n`` iterations: a multiple of the particle
+       velocity update interval, which is the default.
+   * - ``cellfields->populateBindingSites(&box)``
+     - Mark the wall nodes next to fluid in ``box`` (absolute lattice
+       coordinates; the whole domain without one) as binding sites. Call it
+       after the walls are defined, on all ranks (collective).
    * - ``porous()``
      - The porous medium (``hemo::PorousMedium``, ``helper/porousMedium.h``)
        if the configuration has ``<porousMedium>``, from
@@ -200,6 +208,13 @@ made by all ranks at the same point.
      - Converted nodes since the start, nodes the last update left pending
        (all ranks), and the volume of a component [m\ :sup:`3`]
        (collective).
+   * - ``boundCells()``, ``depositedSolidVolume()``
+     - Cells bound since the start per cell type (index ``ctype``) and the
+       solid volume they deposited [m\ :sup:`3`] (all ranks).
+   * - ``bindingNodes()``, ``addWallBindingSites(box)``
+     - The binding-node flags (1 or 0, same layout as the solid fractions),
+       and marking wall binding sites (collective; what
+       ``populateBindingSites()`` calls).
 
 Output and checkpointing
 ------------------------

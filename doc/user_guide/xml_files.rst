@@ -49,6 +49,9 @@ These options are denoted with a bold **case.cpp**.
       logfiles are saved
     * ``<logFile>`` The name of a logfile, if such a name exists then .x is
       appended (useful for restarting from a checkpoint)
+    * ``<enableSolidifyMechanics>`` 1 runs the binding step of the cell types
+      a case enables with ``enableSolidifyMechanics()`` (needs a
+      ``<porousMedium>``; see :ref:`binding`), 0 (default) switches it off
 
   * ``<ibm>``
 
@@ -108,6 +111,13 @@ These options are denoted with a bold **case.cpp**.
       ``<stepParticleEvery>``; default ``<stepParticleEvery>``
     * ``<protectCells>`` 1 (default) keeps a node pending while a cell vertex
       lies in it, 0 converts it anyway (the cell is then deleted)
+    * ``<bindingSolidFraction>`` nodes in which the components with
+      ``<bindsPlatelets>1`` add up to at least this solid fraction bind
+      platelets (0 to 1; default: deposited material does not bind); see
+      :ref:`binding`
+    * ``<repulsionSolidFraction>`` nodes whose total solid fraction reaches
+      this value repel cells like walls (wall repulsion,
+      ``enableBoundaryParticles()``; 0 to 1; default: none)
     * ``<component>`` a solid component, repeated for each:
 
       * ``<name>`` unique, letters, digits and ``_``
@@ -117,8 +127,8 @@ These options are denoted with a bold **case.cpp**.
         optionally ``<sphericity>`` and ``<kozenyConstant>`` (Kozeny-Carman),
         ``<fibreRadius>`` [m] (Davies), ``<referenceSolidFraction>``
         (impermeable)
-      * ``<bindsPlatelets>`` 0 (default) or 1: whether deposited material
-        binds platelets (used by the binding of a later work package)
+      * ``<bindsPlatelets>`` 0 (default) or 1: whether the component counts
+        towards ``<bindingSolidFraction>``
 
 
 CELL.xml and CELL.pos
@@ -145,6 +155,19 @@ example: The red blood cell material model will ignore inner edges.
   * **eta_m** membrane viscosity, currently not used
   * **InnerEdges** contains **Edge** which contains two integers denoting which
     vertices in the model should have an inner edge between them.
+  * Binding (cell types for which the case calls ``enableSolidifyMechanics()``,
+    see :ref:`binding`):
+
+    * **bindingDistance** distance from a binding node within which a vertex
+      binds, in **micrometre**; required, at most the fluid envelope (1 µm at
+      ``dx`` = 0.5 µm). The former **distanceThreshold** (lattice units) is
+      read with a warning; **solidifyThreshold** is not used.
+    * **shearThreshold**, **shearMax** local shear rates [1/s] between which
+      a vertex binds (defaults 0 and unbounded)
+    * **boundSolidFraction** solid fraction deposited in each node the bound
+      cell covers (default 1)
+    * **boundComponent** the porous component that receives it (default
+      ``platelet``)
 
 
 The ``<Cell>.pos`` file should contain the number of cells (and thus number of following
@@ -195,12 +218,6 @@ this file and when you can use them
   decreases accuracy but increases speed, also decreases memory footprint.
 * ``constructMeshElement`` (shape constants in ``namespace hemo``)
 
-Solidification of platelets near binding sites (``cases/solidify_example``,
-formerly the ``SOLIDIFY_MECHANICS`` option and the
-``hemocell_solidify_mechanics`` library) is part of every library and enabled
-at run time with ``<parameters><enableSolidifyMechanics>``. The name
-``hemocell_solidify_mechanics`` still links the base library.
-
   * ``RBC_FROM_SPHERE`` create the RBC model from mathematical equations (see
     HemoCell paper), accepts a minimum number of to be created vertices.
   * ``ELLIPSOID_FROM_SPHERE`` mathimatically create a discretization which is
@@ -210,5 +227,11 @@ at run time with ``<parameters><enableSolidifyMechanics>``. The name
     cell
   * ``MESH_FROM_STL`` load the vertices from a stl file defined in the CELL.xml
     file 
+
+Binding of platelets (:ref:`binding`; formerly solidification, the
+``SOLIDIFY_MECHANICS`` option and the ``hemocell_solidify_mechanics``
+library) is part of every library and enabled at run time with
+``<parameters><enableSolidifyMechanics>``. The name
+``hemocell_solidify_mechanics`` still links the base library.
 
 .. _Palabos: https://palabos.unige.ch/

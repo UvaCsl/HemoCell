@@ -46,9 +46,6 @@ public:
 
   void ParticleMechanics(std::map<plint, std::vector<HemoCellParticle *>> & particles_per_cell,
                          const std::map<plint, bool> & lpc, pluint ctype) override;
-  void solidifyMechanics(const std::map<plint, std::vector<int>> &, std::vector<HemoCellParticle> &,
-                         plb::BlockLattice3D<T, DESCRIPTOR> *, plb::BlockLattice3D<T, CEPAC_DESCRIPTOR> *, pluint ctype,
-                         HemoCellParticleField &) override;
   void statistics() override;
 };
 }

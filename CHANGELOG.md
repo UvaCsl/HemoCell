@@ -8,6 +8,46 @@ In this changelog, we consider the following classes of changes:
 
 3.0 (unreleased)
 ----------------
+* Binding deposits solid fraction (work package 2 of
+  `doc/plans/thrombus_porosity_scalars_plan.md`; replaces the former
+  solidification, see `doc/user_guide/concepts/binding.rst`)
+  * Cells of a type enabled with `enableSolidifyMechanics(name)` bind when a
+    vertex is within `<bindingDistance>` [µm] of a binding node at a local
+    shear rate (`hemo::shearRate()`) between `<shearThreshold>` and
+    `<shearMax>` [1/s]. A bound cell is removed and its inner nodes get
+    `<boundSolidFraction>` of the porous component `<boundComponent>`
+    (default `platelet`). Binding nodes are the wall sites of
+    `populateBindingSites()` and nodes whose components with
+    `<bindsPlatelets>` reach `<porousMedium><bindingSolidFraction>`. The
+    former behaviour (bound platelets become walls and bind further ones)
+    follows from an `impermeable` component; the three cases that bind are
+    set up so.
+  * Binding needs a porous medium (fatal error otherwise). The settings are
+    read once at `enableSolidifyMechanics()` and checked: the distance must
+    be positive and at most the fluid envelope, the shear window ordered, the
+    deposited fraction in (0, 1], the component known. `<distanceThreshold>`
+    (lattice units) is read with a warning; `<solidifyThreshold>` is ignored
+    with a warning.
+  * `<porousMedium><repulsionSolidFraction>`: nodes at or above it join the
+    wall-repulsion list (`enableBoundaryParticles()`) and repel vertices as
+    walls at the same nodes would (tested for equality).
+  * Counters per cell type and the deposited volume: a log line at every
+    output, `csv/bound_cells.csv` (iteration, time, bound cells per type,
+    deposited volume, solid volume per component), checkpointed with the
+    binding sites. Checkpoints of work package 1 load (no counters, binding
+    sites of the case kept).
+  * The binding interval (`setSolidifyTimeScaleSeperation()`) defaults to
+    the particle velocity update interval and must be a multiple of it
+    (fatal error). `sanityCheck()` warns about binding cell types while
+    `<enableSolidifyMechanics>` is 0, and about a porous medium without wall
+    repulsion. `OUTPUT_BINDING_SITES` without a porous medium is a fatal
+    error, like the other porous outputs.
+  * Tests `Binding.*` (B1 to B6 of the plan, 1 and 2 ranks): deposited nodes
+    equal the inner nodes of the bound cell, particles gone on every block,
+    the same deposit on one and two blocks across block and periodic
+    boundaries, binding to deposits, restart during aggregation, the dense
+    repulsion list, `protectCells` with a red blood cell, and the settings.
+    The smoke run checks `csv/bound_cells.csv` of the drivers that bind.
 * Porous medium (work package 1 of `doc/plans/thrombus_porosity_scalars_plan.md`)
   * `hemo::PorousMedium` (`helper/porousMedium.h`, `hemocell.porous()`),
     created when the configuration has a `<porousMedium>` section: solid
@@ -78,7 +118,7 @@ In this changelog, we consider the following classes of changes:
   * `hemo::shearRate(cell)` (`helper/shearRate.h`): the local shear rate
     `sqrt(2 S:S)` [1/s] of a node from its non-equilibrium stress, with the
     force correction of Guo forcing (`shearRateLattice()` in lattice units);
-    validated in Couette and Poiseuille flow. Not used by binding yet.
+    validated in Couette and Poiseuille flow; binding uses it.
   * Solidification is part of the base library: the `SOLIDIFY_MECHANICS`
     option and the `hemocell_solidify_mechanics` library are gone; the flag
     lives in former padding of the particle record (its size is unchanged and
@@ -86,6 +126,23 @@ In this changelog, we consider the following classes of changes:
     as before. `hemocell_solidify_mechanics` remains as a CMake alias of
     `hemocell` for cases that link it; the shipped cases link `hemocell`.
 * Fixes that change simulation results
+  * Binding (formerly solidification) is decided by the block that owns a
+    vertex and deposited into the nodes each block owns, so it no longer
+    depends on the block decomposition (`TODO.md` "Solidification
+    communication", issue #86): every particle of a bound cell is removed on
+    every block, and no cell is left torn.
+  * Binding: `<shearThreshold>` is compared with the local shear rate in 1/s,
+    as its comment always said. It was compared with `|tresca| / 1e-7`, half
+    the spread of the eigenvalues of the strain-rate tensor in lattice units:
+    `shear rate * dt / 2e-7` in simple shear, so at `dt = 1e-7` a threshold
+    now applies from half the shear rate it did, and the old value depended
+    on `dt`. The shipped cell files keep their numbers, now in 1/s (double
+    them to keep the former behaviour at `dt = 1e-7`). `<bindingDistance>` is in micrometres
+    and is honoured up to the fluid envelope; the former `<distanceThreshold>`
+    in lattice units had no effect beyond about 1.7 lattice spacings (the
+    search covered the 3x3x3 nodes around a vertex), so `cases/CEPAC` uses
+    0.75 µm instead of 10 lattice units. The binding step runs at particle
+    updates only (it ran every iteration by default).
   * WBC model with interior viscosity: the vertex normals (`normalDirection`)
     were never computed for WBC model (only the RBC model did it), so the membrane
     update marked every node near a WBC membrane as outside. The WBC model now
@@ -400,6 +457,13 @@ In this changelog, we consider the following classes of changes:
     the library it links (e.g. linked against the wrong variant) is a fatal
     error at start-up instead of corrupting memory.
 * Structure (case files may need changes; results bit-identical)
+  * Binding: `CellMechanics::solidifyMechanics()` and `helper/bindingField.*`
+    are gone. A model can override `bindingMechanics(cell, particles, nodes)`
+    (`mechanics/cellMechanics.h`), which lists the nodes a bound cell covers;
+    it no longer defines dynamics. `populateBindingSites()` marks the binding
+    sites of the porous medium, and binding needs a `<porousMedium>` with the
+    component that receives bound cells. Binding cell files need
+    `<bindingDistance>` [µm] (see the work package 2 entry above).
   * Cases that use solidification must link `hemocell_solidify_mechanics`
     (`cases/fc_solidified_stenosis` linked `hemocell`); the base library no
     longer has it. Checkpoints written by the base library of earlier

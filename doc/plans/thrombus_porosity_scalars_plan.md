@@ -1,7 +1,7 @@
 # Development plan: porous thrombus, passive scalars and reaction rules
 
-Status: WP0 and WP1 implemented on branch `thrombus` (see "WP0 status" and
-"WP1 status" in section 5); WP2 to WP6 not started. Written against commit `3b81de5` (branch `refactor`).
+Status: WP0, WP1 and WP2 implemented on branch `thrombus` (see "WP0 status",
+"WP1 status" and "WP2 status" in section 5); WP3 to WP6 not started. Written against commit `3b81de5` (branch `refactor`).
 File and line references in sections 2 to 4 are to that commit.
 
 Revision 2: a node whose resistance reaches a threshold `alpha_wall` becomes a
@@ -1262,6 +1262,73 @@ Tasks
 Acceptance: B1 to B6 pass; 1-rank and 2-rank runs of B2 give the same solid
 fraction field, clot walls and bound-cell count; the two cases run under the
 smoke script.
+
+**WP2 status (branch `thrombus`).** Implemented as in 3.4:
+`HemoCellFields::bindCells()` (owners flag in
+`HemoCellParticleField::flagBindingParticles()`, `syncEnvelopes()`, every
+block deposits the complete flagged cells into its bulk nodes and removes all
+their particles in `depositBoundCells()`, then the porous fields are
+exchanged and refreshed and the cells counted), the hook
+`CellMechanics::bindingMechanics()` (`mechanics/cellMechanics.cpp`: nodes
+inside the closed mesh by ray casting), the settings in
+`HemoCellField::binding` (`readBindingSettings()`, at
+`enableSolidifyMechanics()`), and in `PorousMedium` the binding nodes (wall
+sites and `<bindingSolidFraction>`), the repulsive dense nodes
+(`<repulsionSolidFraction>`, in the wall-repulsion list), the counters,
+`csv/bound_cells.csv` and their checkpoint. `solidifyMechanics()`,
+`helper/bindingField.*` and the direct `defineDynamics()` are gone; the three
+cases bind into an `impermeable` component that binds platelets (D4).
+`TODO.md` "Solidification communication" is closed. Choices made where the
+plan left them open:
+
+* No deprecated `solidifyMechanics()` forwarder: its arguments (the CEPAC
+  block) and its job (defining wall dynamics) have no counterpart.
+* `<bindingDistance>` is at most the fluid envelope (two spacings, 1 um): a
+  block sees binding nodes of its neighbours only that far. The former
+  search (3x3x3 nodes around the vertex) made `<distanceThreshold>` above
+  about 1.7 spacings ineffective, so `cases/CEPAC` (10 spacings) uses
+  0.75 um.
+* The binding interval defaults to the particle velocity update interval
+  (it was 1, binding at unsynchronised steps); a cell that encloses no node
+  deposits at its centroid's nearest node; the block that owns the centroid
+  counts the cell; `<boundComponent>` defaults to `platelet`. A step in which
+  no rank flags a vertex returns after one reduction.
+* `OUTPUT_BINDING_SITES` shows the binding nodes of the porous medium; it is
+  a fatal error without one, like the other porous outputs.
+* `cases/CEPAC` defines no binding sites (as before: nothing binds). In
+  `cases/fc_solidified_stenosis`, `populateBindingSites()` (collective) is
+  called on all ranks, not only on the domain ranks.
+
+Results (`tests/integration/test_binding.cpp`, 1 and 2 ranks; all tests
+pass):
+
+| | Result |
+|---|---|
+| B1 | The deposit equals the nodes inside the platelet by an independent convex half-space test (28 nodes); no particle of it left on any block; a linear law gives drag nodes of exactly the expected resistance (100), an impermeable law clot walls after the same step; no binding outside the shear window (700/s at the vertex's node: windows from 1500 and up to 300 do not bind) or beyond the distance (0.7 um does not bind at 1.51 spacings, 0.8 um does) |
+| B2 | Three platelets across the block boundary and the periodic boundaries in x and y: one block and two blocks (two ranks under `mpirun -n 2`) give the same solid-fraction field, clot walls, bound cells (3) and volume, bit for bit; every deposited node holds exactly the deposited 0.4 (none written twice) |
+| B3 | A platelet 0.5 spacings above the first binds to its deposit at the next binding step; binding components below `<bindingSolidFraction>` and components without `<bindsPlatelets>` do not bind |
+| B4 | Checkpoint between the first and the second binding, restart: same bound cells, deposited volume, solid fractions and clot walls exactly; positions to 1e-12, populations to 1e-8 (scaled) |
+| B5 | Dense drag nodes give exactly the repulsion forces of walls at the same nodes; a red blood cell carried against a deposit of resistance 50 stops 0.88 spacings before it (within the cutoff) and is not deleted |
+| B6 | With `protectCells` the nodes that hold a vertex stay pending (counted), the red blood cell survives, and the nodes convert once it is gone; without, all convert and the cell is deleted and reported (`<cellsDeletedInfo>`); the same with one and two blocks |
+
+`cases/solidify_example` (2000 steps): two platelets bind (27 and 28 nodes,
+converted to clot walls), with the same counters on 1, 2 and 4 ranks and
+after a restart from 2 on 4 ranks. The three cases pass the smoke run, which
+now also checks `csv/bound_cells.csv`. Deviations from section 6, for the
+maintainer to confirm:
+
+* **B5 is carried by the drag.** The repulsion acts (forces equal to wall
+  repulsion), but it is short and capped: with or without it the cell stays
+  out of a deposit of resistance 50 and enters one of resistance 0.01 by 1.8
+  spacings. The documentation advises `<repulsionSolidFraction>` where the
+  resistance is at least about 1.
+* **B6 "the deletion is logged"** uses the existing
+  `<verbose><cellsDeletedInfo>` report; there is no new log line.
+* **Shear thresholds.** The shipped cell files keep their numbers, now in
+  1/s; the former criterion was `shear rate * dt / 2e-7` in simple shear, so
+  at `dt = 1e-7` they bind from half the shear rate they did (CHANGELOG).
+* **B2 on 1 and 2 ranks** compares one and two blocks in the same process
+  (CTest runs it on 1 and 2 ranks), plus the case on 1, 2 and 4 ranks.
 
 ### WP3 Scalar transport
 

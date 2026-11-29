@@ -85,17 +85,18 @@ Optional membrane physics
 -------------------------
 
 Two optional effects can be enabled per cell type, at the cost of extra
-computation (both are compile-time features, see :ref:`constants`):
+computation:
 
 * **Interior viscosity** — gives the fluid *inside* the cell a different
   viscosity from the surrounding plasma, set via ``enableInteriorViscosity`` and
   ``viscosityRatio`` in ``CELL.xml``. Requires the library to be built with
-  ``INTERIOR_VISCOSITY``. See
+  ``INTERIOR_VISCOSITY`` (a compile-time feature, see :ref:`constants`). See
   :ref:`cases/cellCollision_interior_viscosity:Colliding cells with interior viscosity`.
-* **Solidification mechanics** — used to model thrombus (clot) formation by
-  freezing cells in place under certain conditions, enabled with
-  ``HemoCell::enableSolidifyMechanics()`` and
-  ``<parameters><enableSolidifyMechanics>``.
+* **Binding** — platelets near binding sites are removed and deposit their
+  volume as solid fraction of the porous medium (clot formation), enabled
+  with ``HemoCell::enableSolidifyMechanics()`` and
+  ``<parameters><enableSolidifyMechanics>``; part of every library build. See
+  :ref:`binding`.
 
 .. note::
 

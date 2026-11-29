@@ -7,7 +7,8 @@ cases/) is copied to a temporary directory, its configuration is shortened
 (tmax, tmeas, tcheckpoint, tcsv, warmup; see SHORT_RUN) and it is run with
 mpirun. A run passes if it ends without an error, writes HDF5 output and a
 checkpoint (checkpoint.xml) if the driver calls writeOutput() and
-saveCheckPoint() respectively, and its log shows no NaN. Drivers that need
+saveCheckPoint() respectively (and csv/bound_cells.csv if it binds platelets,
+enableSolidifyMechanics()), and its log shows no NaN. Drivers that need
 inputs not in the repository, or that are too large for a short run, are
 listed in SKIP with the reason; PREPARE lists inputs put into place first.
 
@@ -152,6 +153,9 @@ def run(root, directory, config, ranks, timeout, keep):
     hdf5 = os.path.join(out, 'hdf5')
     if calls(cwd, 'writeOutput') and not (os.path.isdir(hdf5) and any(files for _, _, files in os.walk(hdf5))):
         problems.append('no HDF5 output')
+    if (calls(cwd, 'writeOutput') and calls(cwd, 'enableSolidifyMechanics')
+            and not os.path.isfile(os.path.join(out, 'csv', 'bound_cells.csv'))):
+        problems.append('no csv/bound_cells.csv (binding counters)')
     if re.search(r'\bnan\b', log, re.IGNORECASE):
         problems.append('NaN in the log')
     if not keep:

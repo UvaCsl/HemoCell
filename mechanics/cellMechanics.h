@@ -46,9 +46,20 @@ public:
   virtual void ParticleMechanics(std::map<plint, std::vector<HemoCellParticle *>> &, const std::map<plint, bool> &,
                                  pluint ctype) = 0;
   virtual void statistics() = 0;
-  virtual void solidifyMechanics(const std::map<plint, std::vector<int>> &, std::vector<HemoCellParticle> &,
-                                 plb::BlockLattice3D<T, DESCRIPTOR> *, plb::BlockLattice3D<T, CEPAC_DESCRIPTOR> *,
-                                 pluint ctype, HemoCellParticleField &) {};
+  /**
+   * @brief The lattice nodes that a bound cell turns into deposit (binding,
+   * HemoCell::enableSolidifyMechanics()), in absolute lattice coordinates.
+   *
+   * Default: the nodes inside the membrane (even-odd crossings of a ray with
+   * the triangles), over the whole bounding box of the cell, so every block
+   * that holds the complete cell computes the same set (each block then
+   * deposits the nodes of its bulk). Override to deposit another shape.
+   * @param[in] cell particle indices of the complete cell, in vertex-ID order
+   * @param[in] particles the block's particles
+   * @param[out] nodes the nodes (empty if the cell encloses none)
+   */
+  virtual void bindingMechanics(const std::vector<int> & cell, std::vector<HemoCellParticle> & particles,
+                                std::vector<plb::Dot3D> & nodes);
 
 
   T calculate_kLink(Config & cfg, plb::MeshMetrics<T> & meshmetric) {

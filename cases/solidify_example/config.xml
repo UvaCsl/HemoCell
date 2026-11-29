@@ -44,6 +44,16 @@
     <BRepCutoff> 0.7 </BRepCutoff> <!-- RepulsionCutoff -->
 </domain>
 
+<porousMedium> <!-- Bound platelets deposit solid fraction 1 of "platelet" in the nodes they cover (PLT.xml); it is impermeable, so these nodes become clot walls at the next wall update, as the former solidification made them walls -->
+    <bindingSolidFraction> 0.5 </bindingSolidFraction> <!-- nodes with at least this solid fraction of binding components bind further platelets -->
+    <component>
+        <name> platelet </name>
+        <permeabilityLaw> impermeable </permeabilityLaw>
+        <referenceSolidFraction> 1 </referenceSolidFraction> <!-- impermeable from this solid fraction on -->
+        <bindsPlatelets> 1 </bindsPlatelets>
+    </component>
+</porousMedium>
+
 <sim>
     <tmax> 2000 </tmax> <!-- total number of iterations -->
     <tmeas>  100 </tmeas> <!-- interval after which data is written --> 

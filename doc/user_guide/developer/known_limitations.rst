@@ -25,10 +25,11 @@ Pre-inlet
    Only the ``Xpos`` direction has been tested. The pre-inlet needs at least two
    ranks.
 
-Solidification
-   Binding sites near block boundaries and regions that already overlap cells
-   when marked as binding sites have shown problems on several ranks (see
-   ``TODO.md``).
+Binding
+   Immediate and permanent; the binding distance is at most the fluid
+   envelope; needs a porous medium (see :ref:`binding`). The deposit does not
+   depend on the decomposition (tested on one and two ranks across block and
+   periodic boundaries).
 
 Interior viscosity
    Compiled only into ``hemocell_interior_viscosity``; not covered by the test

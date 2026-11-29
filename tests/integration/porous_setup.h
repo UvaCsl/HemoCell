@@ -20,11 +20,11 @@ namespace porous_test {
 constexpr const char * channel_config = "tests/validation/porous/config_channel.xml";
 
 struct ChannelOptions {
-  /// <domain><dt>: -1 for tau = 1, 1e-7 for the tau of the production parameters (1.82).
+  /// `<domain><dt>`: -1 for tau = 1, 1e-7 for the tau of the production parameters (1.82).
   T dt = -1;
-  /// Children of <porousMedium> (settings and <component> elements).
+  /// Children of `<porousMedium>` (settings and `<component>` elements).
   std::string porous;
-  /// Atomic blocks per axis (<mABx> ...); 0: Palabos' default distribution.
+  /// Atomic blocks per axis (`<mABx>` ...); 0: Palabos' default distribution.
   int blocks[3] = {0, 0, 0};
 };
 

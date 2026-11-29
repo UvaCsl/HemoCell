@@ -30,7 +30,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "hemocell.h"
 #include "readPositionsBloodCells.h"
 #include "constantConversion.h"
-#include "bindingField.h"
 #include "interiorViscosity.h"
 
 #include "palabos3D.h"
@@ -64,7 +63,6 @@ HemoCellFields::~HemoCellFields() {
   for (HemoCellField * field : cellFields) { delete field; }
   if (large_communicator) { delete large_communicator; }
   // After the particle fields, whose destructors may still use them.
-  delete bindingHelper;
   delete interiorViscosityHelper;
   int mpiFinalized = 0;
   MPI_Finalized(&mpiFinalized);
@@ -402,6 +400,8 @@ void HemoCellFields::saveCheckPointDescription(XMLreader * xmlr, unsigned int it
     xmlw["Checkpoint"]["General"]["PorousMedium"]["Format"].set(1);
     xmlw["Checkpoint"]["General"]["PorousMedium"]["Components"].set(porousMedium->componentRecord());
     xmlw["Checkpoint"]["General"]["PorousMedium"]["WallResistance"].set(porousMedium->wallResistance(), 17);
+    xmlw["Checkpoint"]["General"]["PorousMedium"]["BoundCells"].set(porousMedium->boundCellsRecord());
+    xmlw["Checkpoint"]["General"]["PorousMedium"]["DepositedVolume"].set(porousMedium->depositedSolidVolume(), 17);
   }
 
   const std::string file = hemo::global.checkpointDirectory + "checkpoint.xml";
@@ -909,23 +909,36 @@ void HemoCellFields::populateBoundaryParticles() {
   applyProcessingFunctional(fnct, immersedParticles->getBoundingBox(), wrapper);
 }
 
-void HemoCellFields::HemoPopulateBindingSites::processGenericBlocks(Box3D domain, std::vector<AtomicBlock3D *> blocks) {
-  dynamic_cast<HemoCellParticleField *>(blocks[0])->populateBindingSites(domain);
-}
 void HemoCellFields::populateBindingSites(plb::Box3D * box) {
-  //Initialize bindingField before entering functional
-  bindingFieldHelper::get(*this);
-
-  vector<MultiBlock3D *> wrapper;
-  wrapper.push_back(immersedParticles);
-  Box3D domain;
-  if (box) {
-    domain = *box;
-  } else {
-    domain = immersedParticles->getBoundingBox();
+  if (!porousMedium) {
+    fatal("(HemoCell) Binding sites belong to the porous medium: add a <porousMedium> section to the configuration.");
   }
-  HemoPopulateBindingSites * fnct = new HemoPopulateBindingSites();
-  applyProcessingFunctional(fnct, domain, wrapper);
+  porousMedium->addWallBindingSites(box ? *box : hemocell.domain_lattice->getBoundingBox());
+}
+
+void HemoCellFields::bindCells() {
+  PorousMedium & porous = *porousMedium;
+  plint radius = 0;
+  for (HemoCellField * type : cellFields) {
+    if (type->doSolidifyMechanics) { radius = std::max(radius, plint(std::ceil(type->binding.distance))); }
+  }
+  // The particles of the domain; pre-inlet ranks own none of its blocks but
+  // take part in the collective steps.
+  const std::vector<plint> & blocks = domain_immersedParticles->getLocalInfo().getBlocks();
+  plint flagged = 0;
+  for (plint bid : blocks) {
+    flagged += domain_immersedParticles->getComponent(bid).flagBindingParticles(porous, radius);
+  }
+  // Most binding steps bind nothing: then skip the particle and porous communication.
+  plb::global::mpi().reduceAndBcast(flagged, MPI_SUM);
+  if (flagged == 0) { return; }
+  syncEnvelopes();
+  std::vector<plint> bound(cellFields.size(), 0);
+  double volume = 0;
+  for (plint bid : blocks) { domain_immersedParticles->getComponent(bid).depositBoundCells(porous, bound, volume); }
+  porous.exchangeEnvelopes();
+  porous.refreshResistance();
+  porous.countBoundCells(bound, volume);
 }
 void HemoCellFields::HemoupdateResidenceTime::processGenericBlocks(Box3D domain, std::vector<AtomicBlock3D *> blocks) {
   dynamic_cast<HemoCellParticleField *>(blocks[0])->updateResidenceTime(rtime);
@@ -1030,26 +1043,6 @@ void HemoCellFields::deleteNonLocalParticles(int envelope) {
   global.statistics.getCurrent().stop();
 }
 
-void HemoCellFields::HemoSolidifyCells::processGenericBlocks(Box3D domain, std::vector<AtomicBlock3D *> blocks) {
-  HemoCellParticleField * pf = dynamic_cast<HemoCellParticleField *>(blocks[0]);
-  pf->solidifyCells();
-}
-void HemoCellFields::solidifyCells() {
-  vector<MultiBlock3D *> wrapper;
-  wrapper.push_back(immersedParticles);
-  applyProcessingFunctional(new HemoSolidifyCells(), immersedParticles->getBoundingBox(), wrapper);
-}
-
-void HemoCellFields::HemoPrepareSolidification::processGenericBlocks(Box3D domain,
-                                                                     std::vector<AtomicBlock3D *> blocks) {
-  HemoCellParticleField * pf = dynamic_cast<HemoCellParticleField *>(blocks[0]);
-  pf->prepareSolidification();
-}
-void HemoCellFields::prepareSolidification() {
-  vector<MultiBlock3D *> wrapper;
-  wrapper.push_back(immersedParticles);
-  applyProcessingFunctional(new HemoPrepareSolidification(), immersedParticles->getBoundingBox(), wrapper);
-}
 
 HemoCellFields::HemoInternalGridPointsMembrane * HemoCellFields::HemoInternalGridPointsMembrane::clone() const {
   return new HemoCellFields::HemoInternalGridPointsMembrane(*this);
@@ -1095,15 +1088,6 @@ HemoCellFields::HemoPopulateBoundaryParticles * HemoCellFields::HemoPopulateBoun
 }
 HemoCellFields::HemoDeleteNonLocalParticles * HemoCellFields::HemoDeleteNonLocalParticles::clone() const {
   return new HemoCellFields::HemoDeleteNonLocalParticles(*this);
-}
-HemoCellFields::HemoSolidifyCells * HemoCellFields::HemoSolidifyCells::clone() const {
-  return new HemoCellFields::HemoSolidifyCells(*this);
-}
-HemoCellFields::HemoPrepareSolidification * HemoCellFields::HemoPrepareSolidification::clone() const {
-  return new HemoCellFields::HemoPrepareSolidification(*this);
-}
-HemoCellFields::HemoPopulateBindingSites * HemoCellFields::HemoPopulateBindingSites::clone() const {
-  return new HemoCellFields::HemoPopulateBindingSites(*this);
 }
 HemoCellFields::HemoupdateResidenceTime * HemoCellFields::HemoupdateResidenceTime::clone() const {
   return new HemoCellFields::HemoupdateResidenceTime(*this);

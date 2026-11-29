@@ -170,6 +170,7 @@ public:
           dim[3] = 1;
           break;
         case OUTPUT_BINDING_SITES:
+          if (!porousBlock()) { continue; }
           output = outputBindingSites();
           name = "BindingSites";
           dim[3] = 1;
@@ -400,18 +401,13 @@ private:
 
   float * outputBindingSites() {
     float * output = new float[(*nCells)];
-    if (!particlefield->bindingField) {
-      plb::pcout
-          << "(FluidHdf5) (Error) OUTPUT_BINDING_SITES requested, but binding sites not used, outputting a zero field"
-          << std::endl;
-      for (hsize_t i = 0; i < *nCells; i++) { output[i] = 0; }
-      return output;
-    }
+    // Wall binding sites and nodes of deposited material that bind platelets.
+    const plb::ScalarField3D<int> * bindingNodes = &cellfields.porousMedium->bindingNodes().getComponent(blockid);
     unsigned int n = 0;
     for (plint iZ = odomain->z0; iZ <= odomain->z1; ++iZ) {
       for (plint iY = odomain->y0; iY <= odomain->y1; ++iY) {
         for (plint iX = odomain->x0; iX <= odomain->x1; ++iX) {
-          if (particlefield->bindingField->get(iX, iY, iZ)) {
+          if (bindingNodes->get(iX, iY, iZ)) {
             output[n] = 1;
           } else {
             output[n] = 0;

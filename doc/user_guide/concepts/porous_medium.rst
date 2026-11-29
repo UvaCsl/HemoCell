@@ -139,8 +139,8 @@ and ``initializeCellfield()`` creates the porous medium:
 The solid fractions, the permeability and the clot walls can be written as
 fluid output (``OUTPUT_SOLID_FRACTION``, ``OUTPUT_PERMEABILITY``,
 ``OUTPUT_CLOT_WALL``, see :ref:`reference/outputs:Fluid outputs`). Checkpoints store them and check the
-components at restart. Later work packages let binding platelets and reaction
-rules change the solid fractions.
+components at restart. Binding platelets deposit solid fraction
+(:ref:`binding`); a later work package adds reaction rules that change it.
 
 Validation
 ----------
@@ -184,5 +184,5 @@ Limitations
 * Not combined with interior viscosity or load balancing (fatal error and a
   refused balancing step); the fields cover the domain lattice, not a
   pre-inlet.
-* Bound platelets, deposition and the agonists that drive it come with later
-  work packages; this page covers the medium itself.
+* Deposition by binding platelets is described in :ref:`binding`; the
+  agonists that drive deposition come with a later work package.

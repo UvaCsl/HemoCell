@@ -113,10 +113,9 @@ Pass these to ``setOutputs(name, {...})``.
 
 .. note::
 
-   ``OUTPUT_BINDING_SITES`` and ``OUTPUT_INTERIOR_POINTS`` are also defined and
-   relate to the binding/solidification and interior-viscosity features
-   respectively. They are only meaningful when those features are enabled; verify
-   against the model you use before relying on them.
+   ``OUTPUT_INTERIOR_POINTS`` is also defined and relates to the
+   interior-viscosity feature. It is only meaningful when that feature is
+   enabled; verify against the model you use before relying on it.
 
 Fluid outputs
 -------------
@@ -164,6 +163,19 @@ Pass these to ``setFluidOutputs({...})``.
    * - ``OUTPUT_CLOT_WALL``
      - Porous medium: 1 in clot walls (nodes converted into bounce-back
        walls), else 0 (``OUTPUT_BOUNDARY`` shows every wall).
+   * - ``OUTPUT_BINDING_SITES``
+     - Porous medium: 1 in binding nodes (wall binding sites and nodes whose
+       binding components reach ``<bindingSolidFraction>``, see
+       :ref:`binding`), else 0. Dataset ``BindingSites``.
+
+The porous-medium outputs need a ``<porousMedium>`` section (a fatal error at
+the first iteration otherwise); a pre-inlet writes none of them.
+
+With binding enabled, ``writeOutput()`` also appends a line to
+``csv/bound_cells.csv``: ``iteration``, ``time`` [s], ``bound_<type>`` (cells
+of each type bound since the start), ``deposited_volume`` [m\ :sup:`3`] and
+``volume_<component>`` (solid volume of each porous component,
+[m\ :sup:`3`]).
 
 .. tip::
 

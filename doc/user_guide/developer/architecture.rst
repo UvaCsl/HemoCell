@@ -52,7 +52,8 @@ its bulk region (``localDomain``, block-local coordinates).
 ``HemoCellParticle`` (``core/hemoCellParticle.h``) is one membrane vertex. All
 state that travels between ranks is in ``sv`` (``serializeValues_t``): velocity,
 position, membrane force, repulsion force, cell ID, vertex ID, residence time,
-cell type (and, depending on compile options, ``vPrevious``/``solidify``).
+cell type, the binding flag ``solidify`` (and, depending on compile options,
+``vPrevious``).
 ``sv`` is copied as raw bytes for MPI and checkpoints, so it must remain
 trivially copyable; changing it changes the checkpoint format.
 
@@ -88,7 +89,14 @@ One time step
 #. **Velocity interpolation** (every ``particleVelocityUpdateTimescale``
    iterations): interpolate ``sv.v`` from the kernel nodes computed in step 3,
    then ``syncEnvelopes()``.
-#. **Solidification** (optional, if due).
+#. **Binding** (with ``<enableSolidifyMechanics>``, every
+   ``solidifyTimescale`` iterations, a multiple of the velocity update
+   interval): ``HemoCellFields::bindCells()``. Owners flag the vertices of
+   binding cell types near binding nodes; if any rank flagged one,
+   ``syncEnvelopes()`` copies the flags, every block deposits the inner nodes
+   of the flagged complete cells into the solid fraction of its bulk nodes
+   and removes all their particles, and the porous fields are exchanged and
+   refreshed; see :ref:`binding`.
 #. **Clot walls** (with a porous medium, every ``wallUpdateEvery()``
    iterations, a multiple of the velocity update interval):
    ``PorousMedium::updateWalls()`` turns nodes whose resistance reached the
@@ -145,7 +153,7 @@ cells.
    Particle indices per cell type.
 particle grid (pg, ``core/particleGrid.*``)
    Particles binned per lattice node (compressed, no capacity limit), used by
-   repulsion and solidification.
+   repulsion and binding.
 
 They hold **indices** into ``particles``. Any insertion, removal, reordering
 (``removeParticles`` swaps with the last element) or position change makes them
@@ -275,16 +283,17 @@ Checkpoints
 
 ``saveCheckPoint()`` writes to ``<outputDirectory>/<checkpointDirectory>/``
 the lattice and particle field (``lattice.*``, ``particleField.*``, ``PRE_*``
-for a pre-inlet), the CEPAC, binding-site or interior-viscosity fields when
-enabled, the porous medium's solid fractions (``porous_<component>.*``) and
-clot walls (``clotWall.*``), and, last, ``checkpoint.xml``: the configuration under
+for a pre-inlet), the CEPAC or interior-viscosity fields when
+enabled, the porous medium's solid fractions (``porous_<component>.*``),
+clot walls (``clotWall.*``) and binding sites (``bindingSites.*``), and, last, ``checkpoint.xml``: the configuration under
 ``<Checkpoint><hemocell>`` plus ``<General>`` with the iteration, output
 directory, number of cells, last output iteration and a build fingerprint
 (``LatticeLayout``: descriptor, number of populations and external scalars,
 size of ``T``; ``ParticleLayout``: size of the particle records and the
 compile-time features that change them; ``CellTypes``: name and vertex count
 in ``addCellType()`` order; ``dx``, ``dt``; with a porous medium
-``PorousMedium/Components``, ``WallResistance`` and ``Format``). Previous files, including
+``PorousMedium/Components``, ``WallResistance``, ``Format``, and the binding
+counters ``BoundCells`` and ``DepositedVolume``). Previous files, including
 ``checkpoint.xml``, are renamed to ``*.old`` first, and ``checkpoint.xml`` is
 written under a temporary name and renamed into place. A save that is
 interrupted therefore leaves no ``checkpoint.xml``; the previous checkpoint is

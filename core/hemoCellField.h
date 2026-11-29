@@ -26,6 +26,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 namespace hemo {
 class HemoCellField;
+class PorousMedium;
 }
 #include "config.h"
 #include "constant_defaults.h"
@@ -90,6 +91,27 @@ public:
   hemo::Array<T, 6> getOriginalBoundingBox();
   plb::MeshMetrics<T> * meshmetric = 0;
   bool doSolidifyMechanics = false;
+  /// Binding of this cell type to binding nodes (HemoCell::enableSolidifyMechanics()).
+  struct Binding {
+    /// `<bindingDistance>` [lattice units]: a vertex within it of a binding node can bind.
+    T distance = 0;
+    /// `<shearThreshold>`, `<shearMax>` [1/s]: the shear-rate window at the vertex' node.
+    T shearMin = 0, shearMax = 0;
+    /// `<boundSolidFraction>`: solid fraction added to every node the bound cell deposits.
+    T solidFraction = 1;
+    /// Porous component (`<boundComponent>`, default "platelet") that receives the deposit.
+    int component = -1;
+  } binding;
+  /**
+   * @brief Read the binding settings of `<MaterialModel>` of this type's XML
+   * file and convert them to lattice units: `<bindingDistance>` [micrometre]
+   * (or the former `<distanceThreshold>` [lattice units], with a deprecation
+   * warning), at most the lattice envelope width; optional `<shearThreshold>`
+   * (default 0) and `<shearMax>` (default infinite) [1/s]; optional
+   * `<boundSolidFraction>` (0, 1] (default 1) and `<boundComponent>`. Fatal
+   * error for missing or invalid values. Not collective.
+   */
+  void readBindingSettings(PorousMedium & porous);
   bool doInteriorViscosity = false;
   T interiorViscosityTau = 1.0;
   plb::Dynamics<T, DESCRIPTOR> * innerViscosityDynamics = 0;

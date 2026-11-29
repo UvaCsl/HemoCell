@@ -94,8 +94,9 @@ Build details that matter:
 | `hemocell_interior_viscosity` | `INTERIOR_VISCOSITY` |
 | `hemocell_parmetis` | `HEMO_PARMETIS`; available only when ParMETIS is found |
 
-Solidification of platelets (formerly `SOLIDIFY_MECHANICS`) is part of every
-library and switched on at run time; `hemocell_solidify_mechanics` is a
+Binding of platelets (formerly solidification, `SOLIDIFY_MECHANICS`) is part
+of every library and switched on at run time; it needs a porous medium, into
+which bound cells deposit solid fraction. `hemocell_solidify_mechanics` is a
 deprecated CMake alias of `hemocell` (it cannot be built as a `--target`).
 Select the appropriate library in the case's `target_link_libraries`, following
 `examples/cellCollision_interior_viscosity/CMakeLists.txt`. Feature definitions are public so clients
@@ -142,11 +143,11 @@ different one (fatal).
 | `core/hemoCellFields.*` | All cell types, shared multi-block particle field, communication orchestration and checkpoint save/load |
 | `core/hemoCellField.*` | One cell type: material configuration, reference mesh, mechanical model, output selection and update interval |
 | `core/hemoCellParticle.h` | Surface vertex state, serialized values, force pointers and particle integration |
-| `core/hemoCellParticleField.*` | Atomic-block particles, spatial/cell lookup structures, force evaluation, repulsion and local coupling |
+| `core/hemoCellParticleField.*` | Atomic-block particles, spatial/cell lookup structures, force evaluation, repulsion, binding (flagging, deposit) and local coupling |
 | `core/hemoCellParticleDataTransfer.*` | Particle serialization, MPI/local transfers and periodic position/cell-ID offsets |
 | `core/hemoCellFunctional.*`, `core/immersedBoundaryMethod.h` | Palabos processing functionals and IBM interpolation kernels |
 | `core/porousDynamics.*`, `config/hemoDescriptors.h` | Fluid descriptor, Guo-Darcy (porous) dynamics and the fluid-dynamics factory |
-| `helper/porousMedium.*` | Porous medium: solid components and permeability laws, solid-fraction fields, resistance in the lattice, clot walls, their output and checkpoints |
+| `helper/porousMedium.*` | Porous medium: solid components and permeability laws, solid-fraction fields, resistance in the lattice, clot walls, binding nodes and repulsive dense nodes, bound-cell counters, their output and checkpoints |
 | `mechanics/` | `CellMechanics`, RBC/PLT/WBC/malaria force laws, reference cell constants, SI–LBM conversion in `Parameters` |
 | `config/` | XML access, compile-time constants, global runtime settings and logging |
 | `helper/` | Arrays/geometry, mesh generation/metrics, cell/fluid/particle statistics, local shear rate (`shearRate.h`), voxelization, stretching, pre-inlets, load balancing, profiling and optional physics helpers |
@@ -201,8 +202,10 @@ Typical initialization order (see `examples/pipeflow/pipeflow.cpp`):
 5. Run `iterate()` with case-specific forcing and output/checkpoint intervals.
 
 `iterate()` spreads particle forces, advances the fluid, interpolates velocity
-and synchronizes particles at the configured interval, converts dense porous
-nodes into clot walls (with a porous medium, at synchronised iterations),
+and synchronizes particles at the configured interval, binds cells near
+binding nodes into the porous medium (with `<enableSolidifyMechanics>`),
+converts dense porous nodes into clot walls (with a porous medium, both at
+synchronised iterations),
 advances particles, updates constitutive forces and optional physics, cleans
 nonlocal particles, clears the lattice force and increments `iter`. Preserve this ordering when
 changing coupling code. **External fluid driving force must be reapplied after
@@ -255,9 +258,10 @@ Configuration conventions:
   micrometres, both converted there; the repulsion force per vertex is capped
   at `FORCE_LIMIT` separately from the membrane force.
 - Update intervals must be positive. The material intervals and the enabled
-  repulsion/interior-viscosity intervals checked in `HemoCell::sanityCheck()`
-  must be divisible by the particle-velocity update interval. Preserve these
-  synchronization constraints and assess numerical effects when changing them.
+  repulsion/interior-viscosity, binding and porous wall-update intervals
+  checked in `HemoCell::sanityCheck()` must be divisible by the
+  particle-velocity update interval. Preserve these synchronization
+  constraints and assess numerical effects when changing them.
 - Preserve closed mesh topology, vertex/triangle indexing, normal orientation,
   reference lengths/areas/volume and force balance when changing mechanics.
   Add models through `CellMechanics` (`ParticleMechanics`, `statistics`) and
@@ -405,7 +409,8 @@ timings. Run it deliberately with a matching rank count and configuration, e.g.
 (GitHub workflow `performance.yml`, manual, self-hosted runner).
 The unit tests cover selected components (particle grid and repulsion, config
 reader, arrays, particle copies, logging, checkpoint restart, membrane forces
-of every model, determinism, periodic/block/pre-inlet transfer); passing them
+of every model, determinism, periodic/block/pre-inlet transfer, porous medium
+and binding); passing them
 is not sufficient verification for solver changes.
 
 `scripts/ci/smoke_drivers.py` (from the repository root, after building
@@ -435,6 +440,11 @@ Match verification to the change:
   tau = 1 and the production tau 1.82, where BGK wall errors are recorded, not
   asserted. Lattice dynamics change only in `PorousMedium::updateWalls()` (and
   its restore); new code that caches wall nodes must be rebuilt there.
+- Binding: `Binding.*` on 1 and 2 ranks (deposits compared between
+  decompositions, restart, `protectCells` with cells) and the smoke run of
+  `cases/solidify_example`, `cases/fc_solidified_stenosis` and `cases/CEPAC`.
+  Binding decisions are made by the owner of a vertex and deposits written
+  only into owned nodes; keep it so.
 - I/O: inspect representative datasets/CSV and exercise affected postprocessing.
   Performance changes: compare the same case/configuration, ranks and workload
   using `hemo::global.statistics`, and verify numerical behavior as well.

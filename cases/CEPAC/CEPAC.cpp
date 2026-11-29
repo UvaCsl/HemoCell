@@ -90,6 +90,8 @@ int main(int argc, char * argv[]) {
 
   hemocell.addCellType<PltSimpleModel>("PLT", ELLIPSOID_FROM_SPHERE);
   hemocell.setMaterialTimeScaleSeparation("PLT", (*cfg)["ibm"]["stepMaterialEvery"].read<int>());
+  // Binding is enabled, but this case defines no binding sites (see cases/solidify_example,
+  // populateBindingSites()), so platelets do not bind.
   hemocell.enableSolidifyMechanics("PLT");
 
   hemocell.setParticleVelocityUpdateTimeScaleSeparation((*cfg)["ibm"]["stepParticleEvery"].read<int>());

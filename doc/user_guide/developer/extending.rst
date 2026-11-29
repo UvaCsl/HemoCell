@@ -18,7 +18,11 @@ Adding a mechanical model
    (``cell[0]->sv.celltype != ctype``) and add forces through the component
    pointers (``*particle->force_link += f``), never to ``sv.force`` directly
    (see :ref:`developer/architecture:Force components`). Implement
-   ``statistics()`` to log the model parameters.
+   ``statistics()`` to log the model parameters. A model whose cells bind
+   (:ref:`binding`) may override ``bindingMechanics(cell, particles,
+   nodes)``, which lists the lattice nodes (absolute) a bound cell covers;
+   the default takes the nodes inside its closed mesh. It must give the
+   same nodes on every block that holds the complete cell.
 #. Use ``cellConstants`` (``CommonCellConstants``: triangle and edge lists,
    reference lengths, areas, volume) instead of recomputing reference
    quantities, and read material parameters once in the constructor.

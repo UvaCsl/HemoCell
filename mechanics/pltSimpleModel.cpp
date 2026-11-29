@@ -28,7 +28,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "palabos3D.h"
 #include "palabos3D.hh"
-#include "bindingField.h"
 
 using namespace std;
 using namespace plb;
@@ -215,59 +214,6 @@ void PltSimpleModel::ParticleMechanics(map<plint, vector<HemoCellParticle *>> & 
       *cell[edge[0]]->force_inner_link += force;
       *cell[edge[1]]->force_inner_link -= force;
       inner_edge_n++;
-    }
-  }
-}
-
-void PltSimpleModel::solidifyMechanics(const std::map<plint, std::vector<int>> & ppc,
-                                       std::vector<HemoCellParticle> & particles,
-                                       plb::BlockLattice3D<T, DESCRIPTOR> * fluid,
-                                       plb::BlockLattice3D<T, CEPAC_DESCRIPTOR> * CEPAC, pluint ctype,
-                                       HemoCellParticleField & pf) {
-  //For all cells
-  for (auto & pair : ppc) {
-    bool broken = false;
-    const std::vector<int> & cell = pair.second;
-    //For all particles of cell
-    for (const int & particle : cell) {
-      //Skip non-complete and non-platelets
-      if (particle == -1) {
-        broken = true;
-        break;
-      }
-      if (particles[particle].sv.celltype != ctype) {
-        broken = true;
-        break;
-      }
-    }
-    if (broken) { continue; }
-
-    bool solidify = false;
-    // Complete and Correct Type, do solidify mechanics:
-    for (const int & particle : cell) {
-      //Firstly check if any particle should be solidified
-      if (particles[particle].sv.solidify) {
-        solidify = true;
-        break;
-      }
-    }
-
-    // If it was tagged last round, solidify it now
-    if (solidify) {
-      hemo::OctreeStructCell octCell(3, 1, 30, cellConstants.triangle_list, particles, cell);
-
-      set<Array<plint, 3>> innerNodes;
-      octCell.findInnerNodes(fluid, particles, cell, innerNodes);
-      for (const Array<plint, 3> & node : innerNodes) {
-        if (!fluid->get(node[0], node[1], node[2]).getDynamics().isBoundary()) {
-          defineDynamics(*fluid, node[0], node[1], node[2], new BounceBack<T, DESCRIPTOR>(1.));
-          bindingFieldHelper::get(*pf.cellFields).add(pf, {node[0], node[1], node[2]});
-        }
-      }
-
-      for (const int & particle : cell) {
-        particles[particle].tag = 1; //tag for removal
-      }
     }
   }
 }

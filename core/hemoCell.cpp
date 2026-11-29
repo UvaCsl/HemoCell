@@ -41,7 +41,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "palabos3D.h"
 #include "palabos3D.hh"
 #include "preInlet.h"
-#include "bindingField.h"
 #include "interiorViscosity.h"
 #include "cellInfo.h"
 
@@ -289,14 +288,12 @@ void HemoCell::loadCheckPoint() {
   if (cellfields->porousMedium) { cellfields->porousMedium->captureGeometryWalls(); }
   cellfields->load(documentXML, iter, cfg);
   if (cellfields->porousMedium) { cellfields->porousMedium->restore(*documentXML); }
-  if (global.enableSolidifyMechanics) { bindingFieldHelper::restore(*cellfields); }
   if (global.enableInteriorViscosity) { InteriorViscosityHelper::restore(*cellfields); }
 }
 
 void HemoCell::saveCheckPoint() {
   hlog << "(HemoCell) (Saving Functions) Saving Checkpoint at timestep " << iter << endl;
   cellfields->save(documentXML, iter, cfg);
-  if (global.enableSolidifyMechanics) { bindingFieldHelper::get(*cellfields).checkpoint(); }
   if (global.enableInteriorViscosity) { InteriorViscosityHelper::get(*cellfields).checkpoint(); }
   if (cellfields->porousMedium) { cellfields->porousMedium->checkpoint(); }
   // Last, so that an interrupted save leaves no checkpoint.xml (the previous
@@ -313,7 +310,10 @@ void HemoCell::writeOutput() {
   //save Residence time
   //Needs to be used before LastOutputAT is updated
   cellfields->updateResidenceTime((iter - lastOutputAt));
-  if (cellfields->porousMedium) { cellfields->porousMedium->logStatus(); }
+  if (cellfields->porousMedium) {
+    cellfields->porousMedium->logStatus();
+    if (global.enableSolidifyMechanics) { cellfields->porousMedium->writeBoundCellsCSV(iter); }
+  }
 
 
   lastOutput = global.statistics.elapsed();
@@ -433,11 +433,11 @@ void HemoCell::iterate() {
     cellfields->syncEnvelopes();
   }
 
+  // Binding: cells near binding nodes become solid fraction of the porous
+  // medium (at steps with synchronised particle envelopes, see sanityCheck()).
   if (global.enableSolidifyMechanics && !(iter % cellfields->solidifyTimescale)) {
-    global.statistics.getCurrent()["solidifyCells"].start();
-    cellfields->prepareSolidification();
-    cellfields->syncEnvelopes();
-    cellfields->solidifyCells();
+    global.statistics.getCurrent()["bindCells"].start();
+    cellfields->bindCells();
     global.statistics.getCurrent().stop();
   }
 
@@ -508,6 +508,20 @@ void HemoCell::setParticleVelocityUpdateTimeScaleSeparation(unsigned int separat
 void HemoCell::setRepulsionTimeScaleSeperation(unsigned int separation) {
   hlog << "(HemoCell) (Repulsion Timescale Seperation) Setting seperation to " << separation << " timesteps" << endl;
   cellfields->repulsionTimescale = separation;
+}
+
+void HemoCell::enableSolidifyMechanics(string name) {
+  if (!cellfields) {
+    fatal("(HemoCell) Call initializeCellfield() and addCellType() before enableSolidifyMechanics().");
+  }
+  if (!cellfields->porousMedium) {
+    fatal("(HemoCell) Binding (enableSolidifyMechanics) deposits bound cells as solid fraction and needs a porous "
+          "medium: add <porousMedium> with the component that receives them (an impermeable one turns them into "
+          "walls, as the former solidification did).");
+  }
+  HemoCellField * field = (*cellfields)[name];
+  field->readBindingSettings(*cellfields->porousMedium);
+  field->doSolidifyMechanics = true;
 }
 
 void HemoCell::setSolidifyTimeScaleSeperation(unsigned int separation) {
@@ -800,11 +814,41 @@ void HemoCell::sanityCheck() {
     hlog << "(HemoCell) (SanityCheck) Porous medium: walls are updated every " << porous->wallUpdateEvery()
          << " iterations." << endl;
   }
+  // Binding needs synchronised particle envelopes (complete cells).
+  if (cellfields->solidifyTimescale == 0) {
+    cellfields->solidifyTimescale = cellfields->particleVelocityUpdateTimescale;
+  }
+  if (global.enableSolidifyMechanics) {
+    if (!cellfields->porousMedium) {
+      fatal("<parameters><enableSolidifyMechanics> needs a <porousMedium> section: bound cells become solid fraction "
+            "of one of its components.");
+    }
+    if (cellfields->solidifyTimescale % cellfields->particleVelocityUpdateTimescale != 0) {
+      fatal("The binding interval (setSolidifyTimeScaleSeperation(), ", cellfields->solidifyTimescale,
+            ") is not a multiple of the particle velocity update interval (",
+            cellfields->particleVelocityUpdateTimescale, ").");
+    }
+  } else {
+    for (unsigned int i = 0; i < cellfields->size(); i++) {
+      if ((*cellfields)[i]->doSolidifyMechanics) {
+        hlog << "(HemoCell) (SanityCheck) WARNING: " << (*cellfields)[i]->name
+             << " binds (enableSolidifyMechanics()), but <parameters><enableSolidifyMechanics> is 0: no binding "
+                "step runs."
+             << endl;
+      }
+    }
+  }
+  if (cellfields->porousMedium && !boundaryRepulsionEnabled && cellfields->size() > 0) {
+    hlog << "(HemoCell) (SanityCheck) WARNING: a porous medium without wall repulsion "
+            "(enableBoundaryParticles()): cells are not kept out of dense porous nodes and clot walls, and a cell "
+            "with a vertex in a clot wall is deleted."
+         << endl;
+  }
   for (int output : cellfields->desiredFluidOutputVariables) {
-    if (!cellfields->porousMedium &&
-        (output == OUTPUT_SOLID_FRACTION || output == OUTPUT_PERMEABILITY || output == OUTPUT_CLOT_WALL)) {
-      fatal("A porous-medium fluid output (OUTPUT_SOLID_FRACTION, OUTPUT_PERMEABILITY, OUTPUT_CLOT_WALL) is "
-            "requested, but the configuration has no <porousMedium>.");
+    if (!cellfields->porousMedium && (output == OUTPUT_SOLID_FRACTION || output == OUTPUT_PERMEABILITY ||
+                                      output == OUTPUT_CLOT_WALL || output == OUTPUT_BINDING_SITES)) {
+      fatal("A porous-medium fluid output (OUTPUT_SOLID_FRACTION, OUTPUT_PERMEABILITY, OUTPUT_CLOT_WALL, "
+            "OUTPUT_BINDING_SITES) is requested, but the configuration has no <porousMedium>.");
     }
   }
 

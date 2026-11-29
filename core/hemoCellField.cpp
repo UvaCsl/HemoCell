@@ -30,8 +30,11 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "meshMetrics.h"
 #include "meshGeneratingFunctions.h"
 #include "cellInfo.h"
+#include "porousMedium.h"
+#include "hemocell.h"
 
 #include <climits>
+#include <limits>
 
 using namespace std;
 using namespace plb;
@@ -187,3 +190,54 @@ plb::MultiBlockLattice3D<T, DESCRIPTOR> * HemoCellField::getFluidField3D() {
 plb::TriangularSurfaceMesh<T> & HemoCellField::getMesh() {
   return *meshElement;
 }
+
+namespace hemo {
+void HemoCellField::readBindingSettings(PorousMedium & porous) {
+  XMLElement material = mechanics->cfg["MaterialModel"];
+  auto has = [&material](const char * name) { return material.getOrig()->FirstChildElement(name) != nullptr; };
+  auto read = [&material, this](const char * name) {
+    try {
+      return material[name].read<T>();
+    } catch (const std::invalid_argument & e) { fatal("(Binding) ", name, " of ", this->name, ": ", e.what()); }
+  };
+  if (has("bindingDistance")) {
+    binding.distance = read("bindingDistance") * 1e-6 / param::dx;
+  } else if (has("distanceThreshold")) {
+    binding.distance = read("distanceThreshold");
+    hlog << "(Binding) WARNING: " << name << ": <distanceThreshold> (lattice units) is deprecated; use "
+         << "<bindingDistance> in micrometres (" << binding.distance * param::dx * 1e6 << ")." << std::endl;
+  } else {
+    fatal("(Binding) ", name, ": <MaterialModel> needs <bindingDistance> [micrometre] to bind.");
+  }
+  const T envelope = cellFields.hemocell.domain_lattice->getMultiBlockManagement().getEnvelopeWidth();
+  if (!(binding.distance > 0) || binding.distance > envelope) {
+    fatal("(Binding) ", name, ": the binding distance (", binding.distance * param::dx * 1e6,
+          " um) must be positive and at most the fluid envelope (", envelope, " lattice spacings, ",
+          envelope * param::dx * 1e6, " um), within which a block sees the binding nodes of its neighbours.");
+  }
+  binding.shearMin = has("shearThreshold") ? read("shearThreshold") : 0;
+  binding.shearMax = has("shearMax") ? read("shearMax") : std::numeric_limits<T>::infinity();
+  if (!(binding.shearMin >= 0) || !(binding.shearMax >= binding.shearMin)) {
+    fatal("(Binding) ", name, ": need 0 <= <shearThreshold> <= <shearMax> [1/s], not ", binding.shearMin, " and ",
+          binding.shearMax, ".");
+  }
+  binding.solidFraction = has("boundSolidFraction") ? read("boundSolidFraction") : 1;
+  if (!(binding.solidFraction > 0 && binding.solidFraction <= 1)) {
+    fatal("(Binding) ", name, ": <boundSolidFraction> must be in (0, 1], not ", binding.solidFraction, ".");
+  }
+  std::string component = "platelet";
+  if (has("boundComponent")) {
+    try {
+      component = material["boundComponent"].read<std::string>();
+    } catch (const std::invalid_argument & e) { fatal("(Binding) ", name, ": ", e.what()); }
+  }
+  binding.component = porous.component(component);
+  if (has("solidifyThreshold")) {
+    hlog << "(Binding) WARNING: " << name << ": <solidifyThreshold> is not used." << std::endl;
+  }
+  hlog << "(Binding) " << name << " binds within " << binding.distance * param::dx * 1e6 << " um (" << binding.distance
+       << " lattice spacings) of binding nodes at shear rates from " << binding.shearMin << " to " << binding.shearMax
+       << " 1/s, depositing solid fraction " << binding.solidFraction << " of " << component
+       << " in the nodes it covers." << std::endl;
+}
+} // namespace hemo
