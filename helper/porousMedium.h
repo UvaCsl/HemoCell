@@ -179,7 +179,7 @@ public:
    * @brief Add a solid component (all solid fractions 0). Collective.
    * @param[in] name unique, letters, digits and '_' (used in file and dataset names)
    * @param[in] law owned by this object afterwards
-   * @param[in] bindsPlatelets whether deposited material binds platelets (binding, a later work package)
+   * @param[in] bindsPlatelets whether the component counts towards bindingSolidFraction() (binding nodes)
    * @return index of the component
    */
   int addComponent(const std::string & name, PermeabilityLaw * law, bool bindsPlatelets = false);

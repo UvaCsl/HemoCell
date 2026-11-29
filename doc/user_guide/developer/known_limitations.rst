@@ -13,7 +13,7 @@ Load balancing
    (``hemocell_parmetis``), which currently does not compile: the
    per-block timers it reads were dropped from the Palabos patch. Without
    ParMETIS, ``doRestructure()`` only prints a warning. It is not supported
-   together with a pre-inlet, the CEPAC field or a porous medium, and has not
+   together with a pre-inlet, a porous medium or scalars, and has not
    been tested since its fixes.
 
 Lees-Edwards boundary condition
@@ -41,6 +41,13 @@ Porous medium
    fields cover the domain lattice, not a pre-inlet. Clot walls stay walls.
    Near walls its accuracy depends on ``tau``, see *Wall position depends on
    tau* below and :ref:`porous_medium`.
+
+Passive scalars
+   Explicit (the CFL bound limits the step interval); the total amount drifts
+   by the discrete divergence of the face velocities (cells, sharp porous
+   interfaces), and is logged; concentration boundary layers thinner than a
+   few nodes are not resolved; the scalars pass through membranes; not in a
+   pre-inlet or with load balancing (see :ref:`scalars`).
 
 ``cases/``
    Research cases, some experimental or incompletely validated. Validate before

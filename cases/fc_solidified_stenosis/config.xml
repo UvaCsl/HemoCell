@@ -21,7 +21,6 @@
     <angleStenosis> 80 </angleStenosis> <!-- in degrees -->
     <widthChannel> 25 </widthChannel> <!-- in um -->
     <heightChannel> 70 </heightChannel> <!-- in um -->
-	<enableCEPACfield>0</enableCEPACfield>
     <enableSolidifyMechanics>1</enableSolidifyMechanics>
 </parameters>
 

@@ -13,7 +13,6 @@
     <outputDirectory>tmp</outputDirectory>
     <logDirectory>log</logDirectory>
     <logFile>logfile</logFile>
-    <enableCEPACfield>0</enableCEPACfield>
     <enableSolidifyMechanics>1</enableSolidifyMechanics>
     <shearRate>600</shearRate>
 </parameters>

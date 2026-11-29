@@ -48,7 +48,7 @@ inline void outputHDF5(hsize_t * dim, hsize_t * chunk, hid_t & file_id, std::str
 }
 
 /**
- * Writes the selected fields of one lattice (fluid or CEPAC) to one HDF5 file
+ * Writes the selected fields of the fluid lattice to one HDF5 file
  * per atomic block: the values of the block's bulk nodes, `(z, y, x,
  * component)`. Arguments: [0] lattice, [1] particle field (for the block ID).
  */
@@ -233,6 +233,17 @@ public:
           name = "ClotWall";
           dim[3] = 1;
           break;
+        case OUTPUT_SCALARS:
+          if (!cellfields.scalars || cellfields.hemocell.partOfpreInlet) { continue; }
+          for (int s = 0; s < cellfields.scalars->numberOfSpecies(); s++) {
+            output = outputScalar(s);
+            name = "Scalar_" + cellfields.scalars->speciesName(s);
+            dim[3] = 1;
+            outputHDF5(dim, chunk, file_id, name, output);
+            record.attributes.push_back(attribute(name, 1));
+            delete[] output;
+          }
+          continue;
 
         default:
 
@@ -322,6 +333,19 @@ private:
 
   // The porous fields cover the domain lattice only (not the pre-inlet).
   bool porousBlock() const { return cellfields.porousMedium && !cellfields.hemocell.partOfpreInlet; }
+
+  // Concentration [unit/m^3], the same in SI and lattice-unit output.
+  float * outputScalar(int species) {
+    float * output = new float[(*nCells)];
+    const plb::ScalarField3D<T> & c = cellfields.scalars->concentration(species).getComponent(blockid);
+    unsigned int n = 0;
+    for (plint iZ = odomain->z0; iZ <= odomain->z1; ++iZ) {
+      for (plint iY = odomain->y0; iY <= odomain->y1; ++iY) {
+        for (plint iX = odomain->x0; iX <= odomain->x1; ++iX) { output[n++] = c.get(iX, iY, iZ); }
+      }
+    }
+    return output;
+  }
 
   float * outputSolidFraction(int component) {
     float * output = new float[(*nCells)];

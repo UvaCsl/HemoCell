@@ -24,6 +24,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "porousMedium.h"
 #include "hemocell.h"
 #include "porousDynamics.h"
+#include "xmlChecks.h"
+#include "scalarTransport.h"
 #include "palabos3D.h"
 #include "palabos3D.hh"
 
@@ -45,11 +47,7 @@ namespace {
 const T infinity = std::numeric_limits<T>::infinity();
 const int resistanceAt = DESCRIPTOR<T>::ExternalField::resistanceBeginsAt;
 
-std::string trimmed(const std::string & text) {
-  const std::string::size_type first = text.find_first_not_of(" \t\n\r");
-  if (first == std::string::npos) { return ""; }
-  return text.substr(first, text.find_last_not_of(" \t\n\r") - first + 1);
-}
+using xmlChecks::trimmed;
 
 void requirePositive(T value, const std::string & where) {
   if (!(value > 0) || !std::isfinite(value)) { fatal("(PorousMedium) ", where, " must be positive, not ", value, "."); }
@@ -61,29 +59,16 @@ void requireFraction(T value, const std::string & where) {
 
 template <typename V>
 V readRequired(XMLElement & element, const char * name) {
-  try {
-    return element[name].read<V>();
-  } catch (const std::invalid_argument & error) { fatal("(PorousMedium) ", error.what()); }
+  return xmlChecks::readRequired<V>(element, name, "(PorousMedium)");
 }
 
 template <typename V>
 V readOptional(XMLElement & element, const char * name, V fallback) {
-  if (!element.getOrig()->FirstChildElement(name)) { return fallback; }
-  return readRequired<V>(element, name);
+  return xmlChecks::readOptional<V>(element, name, fallback, "(PorousMedium)");
 }
 
-// Fatal error for a child of `element` that is not in `allowed`: a misspelt
-// setting would otherwise be ignored without notice.
 void checkChildren(XMLElement & element, const std::set<std::string> & allowed) {
-  for (tinyxml2::XMLElement * child = element.getOrig()->FirstChildElement(); child;
-       child = child->NextSiblingElement()) {
-    if (!allowed.count(child->Name())) {
-      std::ostringstream names;
-      for (const std::string & name : allowed) { names << " <" << name << ">"; }
-      fatal("(PorousMedium) ", element.path(), " has an unknown element <", child->Name(), ">; known:", names.str(),
-            ".");
-    }
-  }
+  xmlChecks::checkChildren(element, allowed, "(PorousMedium)");
 }
 
 std::string text(T value) {
@@ -656,6 +641,8 @@ void PorousMedium::updateWalls() {
   plb::global::mpi().reduceAndBcast(pendingHere, MPI_SUM);
   converted += flaggedHere;
   pending = pendingHere;
+  // The same decision on all ranks (reduced): the scalars treat the new clot walls as diffusion-only nodes.
+  if (flaggedHere > 0 && fields.scalars) { fields.scalars->refreshMask(); }
 }
 
 T PorousMedium::totalSolidVolume(int c) {

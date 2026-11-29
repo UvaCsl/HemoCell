@@ -20,4 +20,5 @@ If you just want to run a simulation, start with :ref:`from_source` and the
    cell_model
    porous_medium
    binding
+   scalars
    parallelism

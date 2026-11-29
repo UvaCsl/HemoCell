@@ -130,6 +130,29 @@ These options are denoted with a bold **case.cpp**.
       * ``<bindsPlatelets>`` 0 (default) or 1: whether the component counts
         towards ``<bindingSolidFraction>``
 
+  * ``<scalars>`` optional: passive scalars transported by the fluid (see
+    :ref:`scalars`). Without it nothing of it is allocated. Unknown elements
+    in it are a fatal error.
+
+    * ``<stepEvery>`` fluid steps per scalar step (at least 1, default 1)
+    * ``<limiter>`` ``monotonizedCentral`` (default), ``vanLeer``,
+      ``superbee``, ``minmod`` or ``upwind``
+    * ``<cflMax>`` bound on ``(|u_x| + |u_y| + |u_z|) * stepEvery`` in lattice
+      units, in (0, 1] (default 0.3); exceeding it is a fatal error
+    * ``<species>`` a species, repeated for each:
+
+      * ``<name>`` unique, letters, digits and ``_``
+      * ``<diffusivity>`` D [m²/s], positive; ``D dt / dx^2 * stepEvery`` must
+        be at most 1/6
+      * ``<clotWallDiffusivityFactor>`` factor on D in clot walls, at least 0
+        (default 1; 0: impermeable clot walls)
+      * ``<initial>`` initial concentration [mol/m³ or any unit] (default 0)
+      * ``<boundary>`` conditions per domain face, children ``<xNeg>``,
+        ``<xPos>``, ``<yNeg>``, ``<yPos>``, ``<zNeg>``, ``<zPos>`` with
+        ``periodic``, ``dirichlet <value>``, ``zeroGradient`` or ``noFlux``;
+        faces without one are periodic where the lattice is and ``noFlux``
+        elsewhere
+
 
 CELL.xml and CELL.pos
 ---------------------

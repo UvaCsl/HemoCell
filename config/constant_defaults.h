@@ -72,11 +72,6 @@ forcing, or hemo::GuoDarcyBGKdynamics with a porous medium (core/porousDynamics.
 #define DESCRIPTOR hemo::descriptors::ForcedPorousD3Q19Descriptor
 #endif
 
-#ifndef CEPAC_DESCRIPTOR
-#include "latticeBoltzmann/advectionDiffusionLattices.h"
-#define CEPAC_DESCRIPTOR plb::descriptors::AdvectionDiffusionD3Q19Descriptor
-#endif
-
 /*
 Force unconditional stability on the material model. Note: it will not make the model magically correct, only stable!
 FORCE_LIMIT sets the allowed maximal force per surface particle, in [pN]. It is
@@ -102,7 +97,7 @@ constexpr int STRING_FROM_VERTEXES = 7;
 
 /*
  * Output fields per cell type (HemoCell::setOutputs()) and of the fluid
- * (HemoCell::setFluidOutputs(), setCEPACOutputs()); see
+ * (HemoCell::setFluidOutputs()); see
  * doc/user_guide/reference/outputs.rst. Constants in namespace hemo
  * (formerly macros).
  */
@@ -137,6 +132,8 @@ constexpr int OUTPUT_SOLID_FRACTION = 30;
 constexpr int OUTPUT_PERMEABILITY = 31;
 /// Fluid: 1 in clot walls (nodes converted by the porous medium), else 0.
 constexpr int OUTPUT_CLOT_WALL = 32;
+/// Fluid: concentration of every scalar species (datasets Scalar_<name>).
+constexpr int OUTPUT_SCALARS = 33;
 } // namespace hemo
 
 #ifndef T

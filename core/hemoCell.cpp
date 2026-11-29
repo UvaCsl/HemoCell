@@ -133,17 +133,29 @@ HemoCell::HemoCell(const std::string & configFileName, int argc, char * argv[], 
   // Log (and buffer until the log file is opened) on the main process only.
   hlog.mainProcess = global::mpi().isMainProcessor();
 
-  pcout << "(HemoCell) (Config) reading " << configFileName << endl;
-  cfg = new Config(configFileName);
-  documentXML = new XMLreader(configFileName);
-  if (cfg->checkpointed) {
-    pcout
-        << "(HemoCell) (Config) Checkpointed config, deferring the loading of the directories (out,log,checkpoint) until loadCheckpoint is called"
-        << endl;
-  } else {
-    loadDirectories(cfg);
+  // A fatal error ends the job, except where tests make fatal() throw
+  // (FatalErrorsThrow): then give back what was set up, as the destructor
+  // would, so that the next HemoCell object can be created.
+  try {
+    pcout << "(HemoCell) (Config) reading " << configFileName << endl;
+    cfg = new Config(configFileName);
+    documentXML = new XMLreader(configFileName);
+    if (cfg->checkpointed) {
+      pcout
+          << "(HemoCell) (Config) Checkpointed config, deferring the loading of the directories (out,log,checkpoint) until loadCheckpoint is called"
+          << endl;
+    } else {
+      loadDirectories(cfg);
+    }
+    loadGlobalConfigValues(cfg);
+  } catch (...) {
+    delete cfg;
+    cfg = 0;
+    delete documentXML;
+    documentXML = 0;
+    resetGlobalState();
+    throw;
   }
-  loadGlobalConfigValues(cfg);
   printHeader();
 
   //Start statistics
@@ -184,6 +196,8 @@ void HemoCell::initializeCellfield() {
   lattice->signalPeriodicity();
 
   if (porousMediumEnabled(*cfg)) { cellfields->porousMedium = new PorousMedium(*cellfields, *cfg); }
+  // After the porous medium, whose clot walls the scalars read.
+  if (scalarsEnabled(*cfg)) { cellfields->scalars = new ScalarTransport(*cellfields, *cfg); }
 
   // Correct place for init
   loadBalancer = new LoadBalancer(*this);
@@ -195,6 +209,14 @@ PorousMedium & HemoCell::porous() {
           "initializeCellfield() first.");
   }
   return *cellfields->porousMedium;
+}
+
+ScalarTransport & HemoCell::scalars() {
+  if (!cellfields || !cellfields->scalars) {
+    fatal("(HemoCell) There are no scalars: add a <scalars> section to the configuration and call "
+          "initializeCellfield() first.");
+  }
+  return *cellfields->scalars;
 }
 
 void HemoCell::setOutputs(string name, vector<int> outputs) {
@@ -209,12 +231,6 @@ void HemoCell::setFluidOutputs(vector<int> outputs) {
   cellfields->desiredFluidOutputVariables = outputs_c;
 }
 
-void HemoCell::setCEPACOutputs(vector<int> outputs) {
-  hlog << "(HemoCell) (Fluid) Setting CEPAC output variables for fluid field" << endl;
-  vector<int> outputs_c = outputs;
-  cellfields->desiredCEPACfieldOutputVariables = outputs_c;
-}
-
 
 void HemoCell::setSystemPeriodicity(unsigned int axis, bool bePeriodic) {
   if (lattice == 0) { fatal("(Periodicity) Create the lattice before setting the periodicity."); }
@@ -224,6 +240,7 @@ void HemoCell::setSystemPeriodicity(unsigned int axis, bool bePeriodic) {
   lattice->periodicity().toggle(axis, bePeriodic);
   cellfields->immersedParticles->periodicity().toggle(axis, bePeriodic);
   if (cellfields->porousMedium) { cellfields->porousMedium->setPeriodicity(axis, bePeriodic); }
+  if (cellfields->scalars) { cellfields->scalars->setPeriodicity(axis, bePeriodic); }
   cellfields->InitAfterLoadCheckpoint();
 }
 
@@ -288,6 +305,7 @@ void HemoCell::loadCheckPoint() {
   if (cellfields->porousMedium) { cellfields->porousMedium->captureGeometryWalls(); }
   cellfields->load(documentXML, iter, cfg);
   if (cellfields->porousMedium) { cellfields->porousMedium->restore(*documentXML); }
+  if (cellfields->scalars) { cellfields->scalars->restore(*documentXML); }
   if (global.enableInteriorViscosity) { InteriorViscosityHelper::restore(*cellfields); }
 }
 
@@ -296,9 +314,10 @@ void HemoCell::saveCheckPoint() {
   cellfields->save(documentXML, iter, cfg);
   if (global.enableInteriorViscosity) { InteriorViscosityHelper::get(*cellfields).checkpoint(); }
   if (cellfields->porousMedium) { cellfields->porousMedium->checkpoint(); }
+  if (cellfields->scalars) { cellfields->scalars->checkpoint(); }
   // Last, so that an interrupted save leaves no checkpoint.xml (the previous
   // checkpoint is complete in the .old files).
-  cellfields->saveCheckPointDescription(documentXML, iter);
+  cellfields->saveCheckPointDescription(iter);
 }
 
 void HemoCell::writeOutput() {
@@ -314,6 +333,7 @@ void HemoCell::writeOutput() {
     cellfields->porousMedium->logStatus();
     if (global.enableSolidifyMechanics) { cellfields->porousMedium->writeBoundCellsCSV(iter); }
   }
+  if (cellfields->scalars) { cellfields->scalars->logStatus(); }
 
 
   lastOutput = global.statistics.elapsed();
@@ -360,7 +380,6 @@ void HemoCell::writeOutput() {
     global.statistics.getCurrent()["writeOutput"].start();
     writeCellField3D_HDF5(*cellfields, param::dx, param::dt, iter);
     writeFluidField_HDF5(*cellfields, param::dx, param::dt, iter);
-    if (global.enableCEPACfield) { writeCEPACField_HDF5(*cellfields, param::dx, param::dt, iter); }
     writeCellInfo_CSV(*this);
     global.statistics.getCurrent().stop();
 
@@ -420,9 +439,10 @@ void HemoCell::iterate() {
   lattice->collideAndStream();
   global.statistics.getCurrent().stop();
 
-  if (global.enableCEPACfield) {
-    global.statistics.getCurrent()["CEPACcollideAndStream"].start();
-    cellfields->CEPACfield->collideAndStream();
+  // Scalar transport with the velocity of this fluid step (plan, section 3.5).
+  if (cellfields->scalars && iter % cellfields->scalars->stepEvery() == 0) {
+    global.statistics.getCurrent()["scalarTransport"].start();
+    cellfields->scalars->step();
     global.statistics.getCurrent().stop();
   }
 
@@ -814,6 +834,7 @@ void HemoCell::sanityCheck() {
     hlog << "(HemoCell) (SanityCheck) Porous medium: walls are updated every " << porous->wallUpdateEvery()
          << " iterations." << endl;
   }
+  if (cellfields->scalars) { cellfields->scalars->checkBoundaries(); }
   // Binding needs synchronised particle envelopes (complete cells).
   if (cellfields->solidifyTimescale == 0) {
     cellfields->solidifyTimescale = cellfields->particleVelocityUpdateTimescale;
@@ -849,6 +870,9 @@ void HemoCell::sanityCheck() {
                                       output == OUTPUT_CLOT_WALL || output == OUTPUT_BINDING_SITES)) {
       fatal("A porous-medium fluid output (OUTPUT_SOLID_FRACTION, OUTPUT_PERMEABILITY, OUTPUT_CLOT_WALL, "
             "OUTPUT_BINDING_SITES) is requested, but the configuration has no <porousMedium>.");
+    }
+    if (!cellfields->scalars && output == OUTPUT_SCALARS) {
+      fatal("OUTPUT_SCALARS is requested, but the configuration has no <scalars>.");
     }
   }
 

@@ -38,7 +38,6 @@ rules.ninja
 /cases/AR2/AR2
 /cases/AR2_pulsatile/AR2_pulsatile
 /cases/AR2_stiff/AR2_stiff
-/cases/CEPAC/CEPAC
 /cases/atherosclerosis/atherosclerosis
 /cases/cellCollision/cellCollision
 /cases/cellCollision_sphere/cellCollision_sphere
@@ -53,6 +52,7 @@ rules.ninja
 /cases/pipeflow_interior_viscosity/pipeflow_interior_viscosity
 /cases/pipeflow_wbc/pipeflow_wbc
 /cases/preinlet_shear/preinlet_shear
+/cases/scalar_shear/scalar_shear
 /cases/solidify_example/solidify_example
 /cases/stenosis/stenosis
 /cases/stent_strut/stent_strut

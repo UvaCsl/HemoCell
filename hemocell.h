@@ -32,6 +32,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "hemoCellFields.h"
 #include "porousDynamics.h"
 #include "porousMedium.h"
+#include "scalarTransport.h"
 
 /* IO */
 #include "loadBalancer.h"
@@ -178,6 +179,14 @@ public:
   PorousMedium & porous();
 
   /**
+   * @brief The passive scalars (species transported by the fluid).
+   *
+   * Exist if the configuration has a `<scalars>` section, from
+   * initializeCellfield() on; fatal error otherwise. See ScalarTransport.
+   */
+  ScalarTransport & scalars();
+
+  /**
    * @brief Let the cells of type @p name bind (solidify): a cell with a vertex
    * near a binding node, at a shear rate in its window, is removed and its
    * volume deposited as solid fraction of a porous component (see
@@ -248,8 +257,6 @@ public:
   /// Select the fluid fields written by writeOutput() (OUTPUT_* constants).
   void setFluidOutputs(std::vector<int> outputs);
 
-  /// Select the CEPAC fields written by writeOutput() (OUTPUT_* constants).
-  void setCEPACOutputs(std::vector<int> outputs);
 
   /**
    * @brief Set periodicity of the fluid and the particle field together.
@@ -291,7 +298,7 @@ public:
   /// Write output in SI units (default) or in lattice units.
   bool outputInSiUnits = true;
 
-  /// Write the selected cell, fluid and CEPAC fields (HDF5) and the cell CSV
+  /// Write the selected cell and fluid fields (HDF5) and the cell CSV
   /// summary for the current iteration. Collective; does not change the
   /// simulation state.
   void writeOutput();

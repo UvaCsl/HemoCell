@@ -13,7 +13,7 @@
     <outputDirectory>tmp</outputDirectory>
     <logDirectory>log</logDirectory>
     <logFile>logfile</logFile>
-    <enableCEPACfield>1</enableCEPACfield>
+    <sourceConcentration>0.05</sourceConcentration> <!-- [mol/m^3] held in the source region of the driver (illustrative) -->
     <enableSolidifyMechanics>1</enableSolidifyMechanics>
     <shearRate>600</shearRate>
 </parameters>
@@ -53,6 +53,14 @@
         <bindsPlatelets> 1 </bindsPlatelets>
     </component>
 </porousMedium>
+
+<scalars> <!-- Passive scalar transport; values are illustrative, not calibrated -->
+    <stepEvery> 5 </stepEvery> <!-- fluid steps per scalar step -->
+    <species>
+        <name> agonist </name>
+        <diffusivity> 5e-11 </diffusivity> <!-- [m^2/s], of the order of a protein in plasma -->
+    </species>
+</scalars>
 
 <sim>
     <tmax> 200 </tmax> <!-- total number of iterations -->

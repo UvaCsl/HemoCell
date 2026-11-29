@@ -43,13 +43,13 @@ struct XdmfAttribute {
  * @brief What one atomic block wrote to its HDF5 file in one output step.
  *
  * Filled by the HDF5 writers on the rank that wrote the file and passed to
- * writeXdmf(). Structured blocks (fluid, CEPAC) store one value per lattice
+ * writeXdmf(). Structured blocks (fluid) store one value per lattice
  * node of the block's bulk; the XDMF file describes them as the cells of a
  * regular grid, so neighbouring blocks tile the domain without overlap. Cell
  * blocks store a surface mesh: the vertices of the cells the block writes.
  */
 struct XdmfBlockFile {
-  std::string identifier;  ///< Output name: cell type, "Fluid" or "CEPAC"; "_PRE" appended in the pre-inlet.
+  std::string identifier;  ///< Output name: cell type, "Fluid"; "_PRE" appended in the pre-inlet.
   std::string file;        ///< HDF5 file, relative to the output directory.
   long blockId = 0;        ///< Atomic block ID; blocks are listed in ascending ID.
   bool structured = false; ///< Regular grid (fluid) or surface mesh (cells).

@@ -27,6 +27,7 @@ namespace hemo {
 class HemoCellFields;
 class InteriorViscosityHelper;
 class PorousMedium;
+class ScalarTransport;
 }
 #include "hemoCellParticleField.h"
 #include "genericFunctions.h"
@@ -62,8 +63,6 @@ public:
    */
   void createParticleField(plb::SparseBlockStructure3D * sbStructure_ = 0, plb::ThreadAttribution * tAttribution_ = 0);
 
-  void createCEPACfield();
-
   ///Used to set variables inside the celltypes for correct access, called through createParticleField
   void InitAfterLoadCheckpoint();
 
@@ -84,10 +83,6 @@ public:
   unsigned int size();
 
   /*Checkpoint functions*/
-private:
-  void copyXMLreader2XMLwriter(plb::XMLreader const & reader, plb::XMLwriter & writer);
-  void copyXMLreader2XMLwriter(plb::XMLreaderProxy readerProxy, plb::XMLwriter & writer);
-
 public:
   /// Load a checkpoint, store the current iteration in `iter`. Checks the
   /// build fingerprint written by saveCheckPointDescription() (fatal error on
@@ -101,10 +96,11 @@ public:
   /// while saving has no checkpoint.xml instead of a mismatching one.
   /// Collective.
   void save(plb::XMLreader * documentXML, unsigned int iter, Config * cfg = NULL);
-  /// Write checkpoint.xml (configuration, iteration, number of cells and the
-  /// build fingerprint) under a temporary name and rename it into place.
-  /// Call after all checkpoint data files are written. Collective.
-  void saveCheckPointDescription(plb::XMLreader * documentXML, unsigned int iter);
+  /// Write checkpoint.xml (the configuration of `hemocell.cfg`, the
+  /// iteration, number of cells and the build fingerprint) under a temporary
+  /// name and rename it into place. Call after all checkpoint data files are
+  /// written. Collective.
+  void saveCheckPointDescription(unsigned int iter);
 
 private:
   /// Fatal error if the build fingerprint of a checkpoint does not match this
@@ -114,8 +110,6 @@ private:
   /// Warning if the checkpoint has no particle fingerprint (older versions)
   /// or another compile-time configuration.
   void checkCheckPointFingerprint(plb::XMLreader & documentXML);
-  /// Load the CEPAC field from a checkpoint directory if it is enabled and present.
-  void loadCEPACfield(const std::string & checkpointDirectory);
 
 public:
   ///Legacy Helper function to get the particle field, mostly unused as direct access is available
@@ -242,8 +236,6 @@ public:
   plb::MultiBlockLattice3D<T, DESCRIPTOR> * lattice;
   ///A vector specifying the output variables (from const_defaults.h)
   std::vector<int> desiredFluidOutputVariables;
-
-  std::vector<int> desiredCEPACfieldOutputVariables;
   ///Reference to parent
   HemoCell & hemocell;
   ///Vector containing the cellTypes
@@ -254,9 +246,6 @@ public:
   plb::MultiParticleField3D<HemoCellParticleField> * immersedParticles = 0;
   /// seperate preinlet and domain pointers whenever necessary
   plb::MultiParticleField3D<HemoCellParticleField> *preinlet_immersedParticles = 0, *domain_immersedParticles = 0;
-
-  /// palabos field for storing the CPAC scalar field if used
-  plb::MultiBlockLattice3D<T, CEPAC_DESCRIPTOR> * CEPACfield = 0;
 
   /// Place the periodic images of cells that cross a periodic boundary at
   /// load, see HemoCell::setPlaceCellsAcrossPeriodicBoundaries().
@@ -336,6 +325,9 @@ public:
   /// The porous medium, created by HemoCell::initializeCellfield() if the
   /// configuration has `<porousMedium>` (else 0); owned by this object.
   PorousMedium * porousMedium = 0;
+  /// The passive scalars, created by HemoCell::initializeCellfield() if the
+  /// configuration has `<scalars>` (else 0); owned by this object.
+  ScalarTransport * scalars = 0;
 
   plb::CommunicationStructure3D * large_communicator = 0;
 

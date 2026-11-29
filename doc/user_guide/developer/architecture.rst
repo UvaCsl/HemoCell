@@ -85,7 +85,10 @@ One time step
    2x2x2 nodes, wall nodes skipped, weights renormalised), cap ``sv.force`` at
    ``FORCE_LIMIT`` (in place), and add ``(force + force_repulsion) * weight``
    to the external force of the kernel nodes.
-#. **Fluid.** ``lattice->collideAndStream()`` (and the CEPAC field, if enabled).
+#. **Fluid.** ``lattice->collideAndStream()``.
+#. **Scalars** (with ``<scalars>``, every ``stepEvery()`` iterations):
+   ``ScalarTransport::step()`` with the velocity of this fluid step; see
+   :ref:`scalars`.
 #. **Velocity interpolation** (every ``particleVelocityUpdateTimescale``
    iterations): interpolate ``sv.v`` from the kernel nodes computed in step 3,
    then ``syncEnvelopes()``.
@@ -264,7 +267,7 @@ and calls the writers, which are collective:
   every cell is written once; envelope copies and periodic images are
   skipped. All per-vertex outputs and the triangle/inner-link lists use this
   list, so their rows correspond.
-* ``writeFluidField_HDF5()``/``writeCEPACField_HDF5()`` (``io/FluidHdf5IO.*``)
+* ``writeFluidField_HDF5()`` (``io/FluidHdf5IO.*``)
   write the bulk nodes of each block, described as the cells of a regular grid
   (node ``+-dx/2``), so blocks tile the domain.
 * ``writeCellInfo_CSV()`` gathers per-cell data to rank 0.
@@ -283,8 +286,8 @@ Checkpoints
 
 ``saveCheckPoint()`` writes to ``<outputDirectory>/<checkpointDirectory>/``
 the lattice and particle field (``lattice.*``, ``particleField.*``, ``PRE_*``
-for a pre-inlet), the CEPAC or interior-viscosity fields when
-enabled, the porous medium's solid fractions (``porous_<component>.*``),
+for a pre-inlet), the interior-viscosity field when
+enabled, the concentrations of the scalars (``scalar_<species>.*``), the porous medium's solid fractions (``porous_<component>.*``),
 clot walls (``clotWall.*``) and binding sites (``bindingSites.*``), and, last, ``checkpoint.xml``: the configuration under
 ``<Checkpoint><hemocell>`` plus ``<General>`` with the iteration, output
 directory, number of cells, last output iteration and a build fingerprint
@@ -293,7 +296,10 @@ size of ``T``; ``ParticleLayout``: size of the particle records and the
 compile-time features that change them; ``CellTypes``: name and vertex count
 in ``addCellType()`` order; ``dx``, ``dt``; with a porous medium
 ``PorousMedium/Components``, ``WallResistance``, ``Format``, and the binding
-counters ``BoundCells`` and ``DepositedVolume``). Previous files, including
+counters ``BoundCells`` and ``DepositedVolume``; with scalars ``Scalars/Species``).
+The configuration is copied from HemoCell's own reading of the file, so
+repeated elements (several ``<component>`` or ``<species>``) keep all their
+occurrences (written with ``id`` attributes) and empty sections stay. Previous files, including
 ``checkpoint.xml``, are renamed to ``*.old`` first, and ``checkpoint.xml`` is
 written under a temporary name and renamed into place. A save that is
 interrupted therefore leaves no ``checkpoint.xml``; the previous checkpoint is

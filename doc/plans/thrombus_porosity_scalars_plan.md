@@ -1,7 +1,7 @@
 # Development plan: porous thrombus, passive scalars and reaction rules
 
-Status: WP0, WP1 and WP2 implemented on branch `thrombus` (see "WP0 status",
-"WP1 status" and "WP2 status" in section 5); WP3 to WP6 not started. Written against commit `3b81de5` (branch `refactor`).
+Status: WP0 to WP3 implemented on branch `thrombus` (see "WP0 status" to
+"WP3 status" in section 5); WP4 to WP6 not started. Written against commit `3b81de5` (branch `refactor`).
 File and line references in sections 2 to 4 are to that commit.
 
 Revision 2: a node whose resistance reaches a threshold `alpha_wall` becomes a
@@ -386,7 +386,8 @@ about `u/2` in lattice units, hundreds of times `D_lbm`.
 **Scheme.** Explicit finite volume on the lattice nodes (node = cell centre):
 
 * advection with a second-order flux-limited (TVD) face value, limiter
-  selectable (`vanLeer` default, `superbee`, `minmod`, `upwind` for reference);
+  selectable (`monotonizedCentral` default, decided in WP3; `vanLeer`,
+  `superbee`, `minmod`, `upwind` for reference);
   face velocity is the mean of the two node velocities and zero on faces that
   touch a wall node;
 * diffusion with central differences and a face diffusivity (constant per
@@ -846,7 +847,7 @@ is allocated):
 
     <scalars>
       <stepEvery> 4 </stepEvery>                    <!-- N_s, fluid steps -->
-      <limiter> vanLeer </limiter>
+      <limiter> monotonizedCentral </limiter>
       <cflMax> 0.3 </cflMax>
       <species>
         <name> thrombin </name>
@@ -1324,9 +1325,11 @@ maintainer to confirm:
   resistance is at least about 1.
 * **B6 "the deletion is logged"** uses the existing
   `<verbose><cellsDeletedInfo>` report; there is no new log line.
-* **Shear thresholds.** The shipped cell files keep their numbers, now in
-  1/s; the former criterion was `shear rate * dt / 2e-7` in simple shear, so
-  at `dt = 1e-7` they bind from half the shear rate they did (CHANGELOG).
+* **Shear thresholds** (decided by the maintainer, 2026-11-29: kept, since
+  the binding model is neither calibrated nor validated yet). The shipped
+  cell files keep their numbers, now in 1/s; the former criterion was
+  `shear rate * dt / 2e-7` in simple shear, so at `dt = 1e-7` they bind from
+  half the shear rate they did (CHANGELOG).
 * **B2 on 1 and 2 ranks** compares one and two blocks in the same process
   (CTest runs it on 1 and 2 ranks), plus the case on 1, 2 and 4 ranks.
 
@@ -1356,6 +1359,79 @@ Tasks
 Acceptance: S1 to S9 pass on 1 and 2 ranks; cost per species per update
 reported from the profiler; no CEPAC symbol left outside `legacy/` and the
 changelog.
+
+**WP3 status (branch `thrombus`).** Implemented as in 3.2 and 4.3:
+`helper/scalarTransport.{h,cpp}` (`hemo::ScalarTransport`,
+`hemocell.scalars()`), the step in `iterate()` right after the fluid, the
+node mask with its update from `PorousMedium::updateWalls()` (clot walls),
+`<scalars>` (read with `config/xmlChecks.h`, now shared with the porous
+medium), `OUTPUT_SCALARS` (33), checkpoints, logging, and the load-balancer
+refusal. The CEPAC lattice is removed; `cases/CEPAC` is ported and renamed
+`cases/scalar_shear` (the name itself was a CEPAC symbol). Choices made where
+the plan left them open:
+
+* Advection uses Sweby's flux-limited Lax-Wendroff face value
+  `c_up + psi (1 - nu) (c_down - c_up) / 2` (second order in space and time
+  where smooth; a plain MUSCL face value with forward Euler would be
+  unstable where the limiter returns 1).
+* The node velocity is exchanged once per scalar step (only bulk nodes are
+  computed), so both blocks of a face use identical inputs; faces are
+  computed the same way from both sides. The face diffusivity is the
+  harmonic mean of the node diffusivities, so a clot-wall slab acts as a
+  material between the half-way planes (S9 checks the series resistance).
+* `dirichlet` holds the nodes on the domain face; `zeroGradient` and `noFlux`
+  are the same condition in the advective form (documented). Faces without a
+  condition follow the lattice periodicity; a disagreement is fatal at the
+  first step. Nodes outside the domain on non-periodic faces count as walls
+  in the mask.
+* Sources beyond the plan's list: regions held at a fixed value
+  (`addFixedRegion()`, needed by the port of `cases/CEPAC`, which held a box
+  at 0.05). Sources are API-only (no XML).
+* Geometry walls are read at the first scalar step, so drivers may define
+  walls after `initializeCellfield()`.
+
+Found and fixed: checkpoints copied the configuration through Palabos'
+`XMLreader`, which gives every occurrence of a repeated element the same id
+and keeps only the last, and dropped empty elements: a restart lost all but
+the last `<component>` (WP1) or `<species>`, and an empty
+`<porousMedium></porousMedium>`. The copy now uses `hemo::Config`. And a
+fatal error inside the `HemoCell` constructor (with `FatalErrorsThrow` in
+tests) left the object's global state set.
+
+Results (`tests/validation/scalars`, `tests/integration/test_scalars.cpp`, 1
+and 2 ranks, identical numbers):
+
+| | Result |
+|---|---|
+| S1 | Uniform 0.7 in pipe flow with cells, 100 steps: unchanged (to 1e-12, in fact exactly) |
+| S2 | Gaussian, no flow: variance `sigma0^2 + 2 D t` to 4e-5 (exact for the scheme; periodic images), mean exact |
+| S3 | One pass (64 nodes, Courant 0.1), Gaussian sigma 4: peak kept 0.893 (`monotonizedCentral`, the default), 0.854 (`vanLeer`), 0.931 (`superbee`), 0.751 (`minmod`), 0.470 (`upwind`, as its numerical diffusion predicts); L1 8.0, 6.1 and 6.7 times below upwind; step within [0, 1] for every limiter. The default misses the plan's 90 %; the maintainer accepted 89 % (see below), and each limiter is held to its measured peak |
+| S4 | Leveque: wall flux within 3.6 % where the boundary layer spans at least 4 nodes, 0.6 % at 11 nodes, 16 % at the leading edge (2.2 nodes); never thinner than 2 nodes in the test |
+| S5 | Closed box without flow: amount to 1e-13. With flow the amount changes by the discrete divergence of the face velocities: channel with a porous obstacle (resistance 1) 3.6e-4 from rest and 2.3e-4 in developed flow over 400 steps; pipe flow with cells 1.1e-8 over 200 steps. Bounds about three times these |
+| S6 | Obstacle channel on 1 and 4 blocks (and 2 ranks): concentrations and populations bit for bit |
+| S7 | Restart on the same and on another block decomposition: continues bit for bit; another species list is refused |
+| S8 | `N_s` = 1, 2, 4: differences to `N_s` = 1 of 1.1e-3 and 3.6e-3 (ratio 3.2, first order in time); the CFL and diffusion checks fire |
+| S9 | Steady flux through slabs of clot walls (factor 1, 0.5) equals the series resistance to 1e-6 and `f D dc / L` inside the slab; geometry walls and factor 0 pass exactly nothing; a converting node keeps its amount and the total is unchanged |
+
+Cost: 35 to 38 ns per node, species and scalar step on one core (21 ns per
+node on each of 2 ranks), from the Gaussian test's timing; the profiler entry
+is `scalarTransport` in `iterate`. For the maintainer:
+
+* **S3 with the default limiter (decided 2026-11-29).** `vanLeer` kept
+  85.4 % of the peak at Courant 0.1 (88.7 % at 0.45); TVD limiters clip
+  extrema at every step, so the loss grows as the Courant number falls, and
+  HemoCell runs at small Courant numbers. Measured alternatives at Courant
+  0.1: monotonized central 89.3 % (L1 8 times below upwind, the most
+  accurate), Koren 87.4 %, `superbee` 93.1 % (compressive: it steepens
+  smooth profiles). Decision: monotonized central (`monotonizedCentral`,
+  `psi = max(0, min(2r, (1 + r)/2, 2))`) is added and is the default; the
+  S3 bound for it is its measured 89 %, and the other limiters are held to
+  their measured peaks.
+* **Conservation.** The advective form drifts at sharp porous interfaces
+  (5e-7 of the amount per step around the obstacle of S5; it was not the
+  lattice's compressibility: advecting with the momentum gave the same). A
+  conservative variant (`c -= dts/dx sum u_out c_f`) would conserve exactly
+  but not keep uniform fields uniform with cells; it could be an option.
 
 ### WP4 Reaction rules
 
@@ -1462,7 +1538,7 @@ Scalars
 |---|---|---|
 | S1 | Uniform `c` in pipeflow with cells | Stays uniform to 1e-12 |
 | S2 | Gaussian, no flow, periodic box | Variance grows as `sigma0^2 + 2 D t`, 2 % |
-| S3 | Gaussian (`sigma` = 4 nodes) and step, uniform flow, one pass through a periodic box | Peak retained > 90 % (Gaussian); `min >= -1e-12`, `max <= c0 + 1e-12` (step, TVD limiters); L1 error at least 5 times smaller than first-order upwind |
+| S3 | Gaussian (`sigma` = 4 nodes) and step, uniform flow, one pass through a periodic box | Peak retained > 90 % (Gaussian; 89 % accepted for the default limiter, see "WP3 status"); `min >= -1e-12`, `max <= c0 + 1e-12` (step, TVD limiters); L1 error at least 5 times smaller than first-order upwind |
 | S4 | Wall kept at fixed `c` in shear flow (Leveque problem) | Local wall flux against the Leveque solution over the resolved range; report where the boundary layer is thinner than two nodes |
 | S5 | Closed box with walls, with and without flow, and a periodic box with cells | Total amount constant to round-off without flow; drift with flow reported and below a stated bound |
 | S6 | Any of the above on 1 and 2 ranks | Identical fields (fluid-only cases bit for bit) |

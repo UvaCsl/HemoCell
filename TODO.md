@@ -120,8 +120,8 @@ are open, and the vRBC ellipsoid (F27).
     test two sequential simulations.
 12. *Done* (no `using namespace` in headers, drivers declare their own; the
     constants keep their names in namespace `hemo`, without macros;
-    `unique_ptr`; `const std::string &`). `DESCRIPTOR` and `CEPAC_DESCRIPTOR`
-    remain macros by design: they are compile-time options of
+    `unique_ptr`; `const std::string &`). `DESCRIPTOR` (and the descriptor of the
+    former advection-diffusion lattice) remain macros by design: they are compile-time options of
     `constant_defaults.h` (an alias template passed as a template template
     argument is not guaranteed to be the same template as the one it names,
     CWG 1286), and the start-up check of B14 covers them. **Public API.** `std::auto_ptr` in

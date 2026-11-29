@@ -165,6 +165,10 @@ Optional physics
      - Mark the wall nodes next to fluid in ``box`` (absolute lattice
        coordinates; the whole domain without one) as binding sites. Call it
        after the walls are defined, on all ranks (collective).
+   * - ``scalars()``
+     - The passive scalars (``hemo::ScalarTransport``) if the configuration
+       has ``<scalars>``, from ``initializeCellfield()`` on; fatal error
+       otherwise. See :ref:`scalars` and below.
    * - ``porous()``
      - The porous medium (``hemo::PorousMedium``, ``helper/porousMedium.h``)
        if the configuration has ``<porousMedium>``, from
@@ -216,6 +220,46 @@ made by all ranks at the same point.
        and marking wall binding sites (collective; what
        ``populateBindingSites()`` calls).
 
+Passive scalars
+---------------
+
+``hemo::ScalarTransport`` (``hemocell.scalars()``, ``helper/scalarTransport.h``;
+see :ref:`scalars`). Calls marked collective must be made by all ranks at the
+same point. Concentrations are in mol/m\ :sup:`3` (or any unit), boxes in
+absolute lattice coordinates.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 48 52
+
+   * - Member
+     - Purpose
+   * - ``addSpecies(name, D, initial, clotWallFactor)``
+     - Add a species, D in m\ :sup:`2`/s; returns its index. Collective.
+       Species of the configuration are added by ``initializeCellfield()``.
+   * - ``species(name)``, ``speciesName(i)``, ``numberOfSpecies()``
+     - Look up species (fatal error for unknown names).
+   * - ``setBoundary(i, face, type, value)``
+     - Condition of a domain face (0 to 5: xNeg ... zPos):
+       ``hemo::ScalarBoundary::periodic``, ``dirichlet``, ``zeroGradient``,
+       ``noFlux``.
+   * - ``addWallFlux(i, box, J, bindingSitesOnly)``
+     - A flux J [mol/(m\ :sup:`2` s)] through the faces between the geometry
+       walls in the box (or only the binding sites of the porous medium) and
+       the scalar domain.
+   * - ``addSource(i, box, S)``, ``addFixedRegion(i, box, c)``
+     - A volumetric source S [mol/(m\ :sup:`3` s)], and nodes held at c.
+   * - ``concentration(i)``, ``setConcentration(i, box, c)``, ``setConcentration(i, function)``
+     - The field (Palabos ``MultiScalarField3D``, the blocks and local
+       coordinates of the lattice), and setting it (collective). After
+       changing the field directly call ``exchangeEnvelopes(i)`` (collective).
+   * - ``step()``
+     - One update of every species. ``iterate()`` calls it every
+       ``stepEvery()`` iterations. Collective.
+   * - ``totalAmount(i)``, ``range(i, min, max)``
+     - The amount [mol] in fluid and clot-wall nodes, the smallest and
+       largest concentration (collective).
+
 Output and checkpointing
 ------------------------
 
@@ -230,8 +274,6 @@ Output and checkpointing
        :ref:`reference/outputs:Output fields`.
    * - ``setFluidOutputs({...})``
      - Choose which fluid fields to write.
-   * - ``setCEPACOutputs({...})``
-     - Choose outputs for the advection–diffusion (CEPAC) field, when used.
    * - ``outputInSiUnits``
      - ``true`` (default) writes output in SI units; ``false`` writes lattice
        units.
@@ -268,5 +310,5 @@ Running and load balancing
      - Rebalance / restructure the domain across processes. See
        :ref:`concepts/parallelism:Load balancing`. Requires a build with
        ParMETIS (``hemocell_parmetis``); without it ``doRestructure()`` only
-       prints a warning. Not supported together with a pre-inlet or the
-       CEPAC field.
+       prints a warning. Not supported together with a pre-inlet, a porous
+       medium or scalars.

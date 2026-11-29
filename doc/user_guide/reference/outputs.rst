@@ -22,8 +22,8 @@ Each ``writeOutput()`` writes, in the output directory (``tmp/`` by default):
 
 ``hdf5/<iteration>/<name>.<iteration>.p.<block>.h5``
    One file per atomic block for every cell type (``<name>`` is the cell type,
-   without a directory part), the fluid (``Fluid``) and the CEPAC field
-   (``CEPAC``); ``_PRE`` is appended in a pre-inlet. Datasets are single
+   without a directory part) and the fluid (``Fluid``; the scalars are
+   datasets in these files); ``_PRE`` is appended in a pre-inlet. Datasets are single
    precision (the triangle and inner-link lists are integers), byte-shuffled
    and deflate-compressed. The attributes hold ``dx``, ``dt`` and the
    ``iteration``.
@@ -131,8 +131,7 @@ Pass these to ``setFluidOutputs({...})``.
    * - ``OUTPUT_VELOCITY``
      - Fluid velocity field.
    * - ``OUTPUT_DENSITY``
-     - Fluid density field (kg/m\ :sup:`3` in SI output; for the CEPAC field
-       the transported concentration, unscaled).
+     - Fluid density field (kg/m\ :sup:`3` in SI output).
    * - ``OUTPUT_FORCE``
      - Total force field acting on the fluid: the external (body) force plus
        the force spread from the immersed cells. Writing it leaves the
@@ -163,6 +162,11 @@ Pass these to ``setFluidOutputs({...})``.
    * - ``OUTPUT_CLOT_WALL``
      - Porous medium: 1 in clot walls (nodes converted into bounce-back
        walls), else 0 (``OUTPUT_BOUNDARY`` shows every wall).
+   * - ``OUTPUT_SCALARS``
+     - Passive scalars: the concentration of every species, one dataset
+       ``Scalar_<name>`` per species (the same in SI and lattice-unit
+       output; see :ref:`scalars`). Needs a ``<scalars>`` section (a fatal
+       error at the first iteration otherwise).
    * - ``OUTPUT_BINDING_SITES``
      - Porous medium: 1 in binding nodes (wall binding sites and nodes whose
        binding components reach ``<bindingSolidFraction>``, see

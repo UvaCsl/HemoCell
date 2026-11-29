@@ -8,6 +8,33 @@ In this changelog, we consider the following classes of changes:
 
 3.0 (unreleased)
 ----------------
+* Passive scalars (work package 3 of `doc/plans/thrombus_porosity_scalars_plan.md`;
+  see `doc/user_guide/concepts/scalars.rst`)
+  * `hemo::ScalarTransport` (`helper/scalarTransport.h`, `hemocell.scalars()`),
+    created when the configuration has a `<scalars>` section: species with a
+    diffusivity [m^2/s], transported every `<stepEvery>` fluid steps by
+    explicit finite volumes on the lattice nodes, with flux-limited (TVD)
+    advection (`<limiter>`: `monotonizedCentral` by default, `vanLeer`,
+    `superbee`, `minmod`, `upwind`) in
+    advective form (uniform fields stay uniform) and central diffusion. Clot
+    walls of the porous medium are diffusion-only nodes
+    (`<clotWallDiffusivityFactor>`), geometry walls are outside the scalar
+    domain. Face conditions `periodic`, `dirichlet`, `zeroGradient`/`noFlux`;
+    volumetric sources, wall fluxes (also from binding sites) and held
+    regions. Fatal errors for invalid settings and for exceeding the CFL
+    (`<cflMax>`, at every step) and diffusion (1/6) bounds.
+  * Fluid output `OUTPUT_SCALARS` (datasets `Scalar_<species>`); the total
+    amount and the range of every species are logged at each output;
+    checkpoints store the concentrations (`scalar_<species>.*`) and check the
+    species at a restart. Load balancing is refused with scalars.
+  * Tests `Scalars.*` and `ScalarValidation.*` (S1 to S9 of the plan, 1 and 2
+    ranks): uniform fields with cells, Gaussian diffusion, one pass through a
+    periodic box, the Leveque problem (3.6 % where the boundary layer spans 4
+    nodes), conservation, decompositions and restarts bit for bit, the step
+    interval, slabs of clot walls and walls. About 35 ns per node, species and
+    scalar step.
+  * `config/xmlChecks.h`: the strict reading of `<porousMedium>` and
+    `<scalars>` (unknown elements, required and optional values), shared.
 * Binding deposits solid fraction (work package 2 of
   `doc/plans/thrombus_porosity_scalars_plan.md`; replaces the former
   solidification, see `doc/user_guide/concepts/binding.rst`)
@@ -205,6 +232,15 @@ In this changelog, we consider the following classes of changes:
     plane the outflow equals the inflow (to 1 % after 2000 steps; it was 81 %
     and, after 3000 steps, 94 %).
 * Fixes
+  * Checkpoints kept only the last occurrence of a repeated element of the
+    configuration (Palabos' XML reader gives every occurrence the same id),
+    so a restart lost all but the last `<component>` of `<porousMedium>` (and
+    then refused the checkpoint), and dropped empty elements, so a
+    `<porousMedium></porousMedium>` without components disappeared. The
+    configuration is now copied from HemoCell's own reading of the file.
+  * A fatal error in the `HemoCell` constructor left the process-wide state
+    of the object set (seen only where tests make fatal errors throw), so no
+    further object could be created; the constructor now releases it.
   * Particle neighbour grid: replaced the fixed 10-particles-per-node grid
     (unchecked heap overflow) by a compact cell list without a capacity limit.
   * `syncEnvelopes()` uses a private MPI communicator and receives requests per
@@ -457,6 +493,15 @@ In this changelog, we consider the following classes of changes:
     the library it links (e.g. linked against the wrong variant) is a fatal
     error at start-up instead of corrupting memory.
 * Structure (case files may need changes; results bit-identical)
+  * The advection-diffusion lattice (the "CEPAC field") is removed, with
+    `<parameters><enableCEPACfield>` (`1` is now a fatal error that names
+    `<scalars>`), `createCEPACfield()`, `CEPACfield`, `CEPAClattice`,
+    `CEPAC_DESCRIPTOR`, `param::tau_CEPAC`, `setCEPACOutputs()`,
+    `writeCEPACField_HDF5()` and its checkpoint files. It never relaxed
+    (`tau_CEPAC` was 0). Passive scalars are `<scalars>` now; `cases/CEPAC`
+    is ported to them as `cases/scalar_shear`.
+  * `HemoCellFields::saveCheckPointDescription()` takes only the iteration
+    (the configuration comes from `hemocell.cfg`).
   * Binding: `CellMechanics::solidifyMechanics()` and `helper/bindingField.*`
     are gone. A model can override `bindingMechanics(cell, particles, nodes)`
     (`mechanics/cellMechanics.h`), which lists the nodes a bound cell covers;

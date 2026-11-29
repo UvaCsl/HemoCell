@@ -148,8 +148,9 @@ different one (fatal).
 | `core/hemoCellFunctional.*`, `core/immersedBoundaryMethod.h` | Palabos processing functionals and IBM interpolation kernels |
 | `core/porousDynamics.*`, `config/hemoDescriptors.h` | Fluid descriptor, Guo-Darcy (porous) dynamics and the fluid-dynamics factory |
 | `helper/porousMedium.*` | Porous medium: solid components and permeability laws, solid-fraction fields, resistance in the lattice, clot walls, binding nodes and repulsive dense nodes, bound-cell counters, their output and checkpoints |
+| `helper/scalarTransport.*` | Passive scalars: species fields, node mask (fluid, wall, clot wall), flux-limited advection and diffusion, sources, boundary conditions, checkpoints |
 | `mechanics/` | `CellMechanics`, RBC/PLT/WBC/malaria force laws, reference cell constants, SI–LBM conversion in `Parameters` |
-| `config/` | XML access, compile-time constants, global runtime settings and logging |
+| `config/` | XML access (strict section reading in `xmlChecks.h`), compile-time constants, global runtime settings and logging |
 | `helper/` | Arrays/geometry, mesh generation/metrics, cell/fluid/particle statistics, local shear rate (`shearRate.h`), voxelization, stretching, pre-inlets, load balancing, profiling and optional physics helpers |
 | `io/` | Initial positions, HDF5 fields, CSV summaries and output field extraction |
 | `examples/` | User-facing simulation drivers and their XML, position and geometry inputs |
@@ -201,7 +202,9 @@ Typical initialization order (see `examples/pipeflow/pipeflow.cpp`):
    fresh positions. Enable interactions before stepping.
 5. Run `iterate()` with case-specific forcing and output/checkpoint intervals.
 
-`iterate()` spreads particle forces, advances the fluid, interpolates velocity
+`iterate()` spreads particle forces, advances the fluid, transports the
+passive scalars (with `<scalars>`, every `stepEvery()` iterations, with the
+velocity of that fluid step), interpolates velocity
 and synchronizes particles at the configured interval, binds cells near
 binding nodes into the porous medium (with `<enableSolidifyMechanics>`),
 converts dense porous nodes into clot walls (with a porous medium, both at
@@ -336,7 +339,10 @@ HDF5, XDMF and CSV; drivers can call
 `writeCellInfo_CSV` separately for a different CSV frequency. Checkpoints include
 lattice/particle `.dat` files and, written last, `checkpoint.xml`, with previous
 copies renamed `.old`; the XML records a build fingerprint (particle layout,
-cell types, dx, dt) that a restart checks.
+cell types, dx, dt) that a restart checks, and the configuration as read by
+`hemo::Config` (repeated elements such as `<component>` keep every occurrence;
+Palabos' `XMLreader` keeps only the last of them, so do not copy the
+configuration through it).
 Restarting may use a different number of ranks, but requires compatible state
 and a driver that implements restart handling.
 
@@ -442,9 +448,15 @@ Match verification to the change:
   its restore); new code that caches wall nodes must be rebuilt there.
 - Binding: `Binding.*` on 1 and 2 ranks (deposits compared between
   decompositions, restart, `protectCells` with cells) and the smoke run of
-  `cases/solidify_example`, `cases/fc_solidified_stenosis` and `cases/CEPAC`.
+  `cases/solidify_example`, `cases/fc_solidified_stenosis` and `cases/scalar_shear`.
   Binding decisions are made by the owner of a vertex and deposits written
   only into owned nodes; keep it so.
+- Scalar transport: `Scalars.*` and `ScalarValidation.*` (tests/validation/scalars)
+  on 1 and 2 ranks; the validations prescribe the velocity on a frozen
+  lattice (`prescribeVelocity()` in `tests/integration/scalar_setup.h`) and
+  compare with exact or classical solutions. Fluid-only runs must agree bit
+  for bit between decompositions and across restarts. Every face is computed
+  identically by the two blocks that share it; keep it so.
 - I/O: inspect representative datasets/CSV and exercise affected postprocessing.
   Performance changes: compare the same case/configuration, ranks and workload
   using `hemo::global.statistics`, and verify numerical behavior as well.

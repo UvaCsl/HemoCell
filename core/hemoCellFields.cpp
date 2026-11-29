@@ -23,10 +23,12 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include <mpi.h>
 #include <algorithm>
+#include <map>
 #include <numeric>
 
 #include "hemoCellFields.h"
 #include "porousMedium.h"
+#include "scalarTransport.h"
 #include "hemocell.h"
 #include "readPositionsBloodCells.h"
 #include "constantConversion.h"
@@ -52,13 +54,12 @@ HemoCellFields::HemoCellFields(MultiBlockLattice3D<T, DESCRIPTOR> & lattice_, un
   }
   MPI_Comm_dup(MPI_COMM_WORLD, &particleComm);
   createParticleField();
-  if (global.enableCEPACfield) { createCEPACfield(); }
   InitAfterLoadCheckpoint();
 }
 
 HemoCellFields::~HemoCellFields() {
+  delete scalars;
   delete porousMedium;
-  if (CEPACfield) { delete CEPACfield; }
   if (immersedParticles) { delete immersedParticles; }
   for (HemoCellField * field : cellFields) { delete field; }
   if (large_communicator) { delete large_communicator; }
@@ -115,28 +116,6 @@ void HemoCellFields::createParticleField(SparseBlockStructure3D * sbStructure, T
   InitAfterLoadCheckpoint();
 }
 
-void HemoCellFields::createCEPACfield() {
-  SparseBlockStructure3D * sbStructure = lattice->getSparseBlockStructure().clone();
-  ThreadAttribution * tAttribution = lattice->getMultiBlockManagement().getThreadAttribution().clone();
-  plint refinement = lattice->getMultiBlockManagement().getRefinementLevel();
-  lattice->getBlockCommunicator();
-  CEPACfield = new MultiBlockLattice3D<T, CEPAC_DESCRIPTOR>(
-      MultiBlockManagement3D(*sbStructure, tAttribution, envelopeSize, refinement),
-      plb::defaultMultiBlockPolicy3D().getBlockCommunicator(), plb::defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      plb::defaultMultiBlockPolicy3D().getMultiCellAccess<T, CEPAC_DESCRIPTOR>(),
-      new plb::AdvectionDiffusionBGKdynamics<T, CEPAC_DESCRIPTOR>(param::tau_CEPAC));
-
-  CEPACfield->periodicity().toggle(0, lattice->periodicity().get(0));
-  CEPACfield->periodicity().toggle(1, lattice->periodicity().get(1));
-  CEPACfield->periodicity().toggle(2, lattice->periodicity().get(2));
-
-  CEPACfield->toggleInternalStatistics(false);
-
-  integrateProcessingFunctional( // instead of integrateProcessingFunctional
-      new LatticeToPassiveAdvDiff3D<T, DESCRIPTOR, CEPAC_DESCRIPTOR>(1), lattice->getBoundingBox(), *lattice,
-      *CEPACfield, 1);
-}
-
 HemoCellField * HemoCellFields::addCellType(std::string name_, int constructType) {
   HemoCellField * cf = new HemoCellField(*this, name_, cellFields.size(), constructType);
   cellFields.push_back(cf);
@@ -163,26 +142,6 @@ HemoCellField * HemoCellFields::operator[](std::string name) {
 }
 
 //SAVING FUNCTIONS
-/* ******************* copyXMLreader2XMLwriter ***************************************** */
-void HemoCellFields::copyXMLreader2XMLwriter(plb::XMLreader const & reader, plb::XMLwriter & writer) {
-  std::string text = reader.getFirstText();
-  if (!text.empty()) { writer[reader.getName()].setString(text); }
-  std::vector<XMLreader *> const & children = reader.getChildren(reader.getFirstId());
-  for (pluint iNode = 0; iNode < children.size(); ++iNode) {
-    copyXMLreader2XMLwriter(*(children[iNode]), writer[reader.getName()]);
-  }
-}
-
-void HemoCellFields::copyXMLreader2XMLwriter(plb::XMLreaderProxy readerProxy, plb::XMLwriter & writer) {
-  std::string text;
-  readerProxy.read(text);
-  if (!text.empty()) { writer[readerProxy.getName()].setString(text); }
-  std::vector<XMLreader *> const & children = readerProxy.getChildren();
-  for (pluint iNode = 0; iNode < children.size(); ++iNode) {
-    copyXMLreader2XMLwriter(*(children[iNode]), writer[readerProxy.getName()]);
-  }
-}
-
 /*
  * Initialize variables that need to be loaded after a checkpoint AS WELL
  */
@@ -196,9 +155,6 @@ void HemoCellFields::InitAfterLoadCheckpoint() {
     immersedParticles->getComponent(blocks[iBlock]).cellFields = this;
     immersedParticles->getComponent(blocks[iBlock]).atomicBlockId = blocks[iBlock];
     immersedParticles->getComponent(blocks[iBlock]).atomicLattice = &lattice->getComponent(blocks[iBlock]);
-    if (global.enableCEPACfield && CEPACfield) {
-      immersedParticles->getComponent(blocks[iBlock]).CEPAClattice = &CEPACfield->getComponent(blocks[iBlock]);
-    }
     immersedParticles->getComponent(blocks[iBlock]).envelopeSize = envelopeSize;
 
     BlockLattice3D<T, DESCRIPTOR> * fluid = immersedParticles->getComponent(blocks[iBlock]).atomicLattice;
@@ -262,7 +218,6 @@ void HemoCellFields::load(XMLreader * documentXML, unsigned int & iter, Config *
     }
     plb::parallelIO::load(chkDir + "lattice", *hemocell.domain_lattice, true);
     plb::parallelIO::load(chkDir + "particleField", *domain_immersedParticles, true);
-    loadCEPACfield(chkDir);
   } else {
     pcout << "(HemoCell) (CellFields) loading checkpoint from non-checkpoint Config" << endl;
     std::string & chkDir = hemo::global.checkpointDirectory;
@@ -272,7 +227,6 @@ void HemoCellFields::load(XMLreader * documentXML, unsigned int & iter, Config *
     }
     plb::parallelIO::load(chkDir + "lattice", *hemocell.domain_lattice, true);
     plb::parallelIO::load(chkDir + "particleField", *domain_immersedParticles, true);
-    loadCEPACfield(chkDir);
   }
 
   InitAfterLoadCheckpoint();
@@ -293,10 +247,6 @@ void HemoCellFields::save(XMLreader * xmlr, unsigned int iter, Config * cfg) {
     renameFileToDotOld(outDir + "particleField.dat");
     renameFileToDotOld(outDir + "particleField.plb");
     renameFileToDotOld(outDir + "checkpoint.xml");
-    if (global.enableCEPACfield && CEPACfield) {
-      renameFileToDotOld(outDir + "CEPAC.dat");
-      renameFileToDotOld(outDir + "CEPAC.plb");
-    }
     if (hemocell.preInlet) {
       renameFileToDotOld(outDir + "PRE_lattice.dat");
       renameFileToDotOld(outDir + "PRE_lattice.plb");
@@ -314,7 +264,6 @@ void HemoCellFields::save(XMLreader * xmlr, unsigned int iter, Config * cfg) {
 
   plb::parallelIO::save(*hemocell.domain_lattice, outDir + "lattice", true);
   plb::parallelIO::save(*domain_immersedParticles, outDir + "particleField", true);
-  if (global.enableCEPACfield && CEPACfield) { plb::parallelIO::save(*CEPACfield, outDir + "CEPAC", true); }
 }
 
 namespace {
@@ -364,6 +313,19 @@ std::string trimmed(const std::string & text) {
   return text.substr(first, text.find_last_not_of(" \t\n\r") - first + 1);
 }
 
+// The children of `element` into `writer`, recursively: repeated elements get
+// the ids 0, 1, ... in document order (written as id attributes), empty
+// elements are kept (an empty <porousMedium> switches the porous medium on).
+void copyConfiguration(const tinyxml2::XMLElement * element, plb::XMLwriter & writer) {
+  std::map<std::string, plint> occurrences;
+  for (const tinyxml2::XMLElement * child = element->FirstChildElement(); child; child = child->NextSiblingElement()) {
+    plb::XMLwriter & target = writer[child->Name()][occurrences[child->Name()]++];
+    const char * text = child->GetText();
+    target.setString(text ? trimmed(text) : std::string());
+    copyConfiguration(child, target);
+  }
+}
+
 // Registered cell types in type-index order, "name:vertices" separated by commas.
 std::string cellTypeList(HemoCellFields & fields) {
   std::ostringstream list;
@@ -374,14 +336,14 @@ std::string cellTypeList(HemoCellFields & fields) {
 }
 } // namespace
 
-void HemoCellFields::saveCheckPointDescription(XMLreader * xmlr, unsigned int iter) {
+void HemoCellFields::saveCheckPointDescription(unsigned int iter) {
   XMLwriter xmlw;
-  std::string firstField = (*(xmlr->getChildren(xmlr->getFirstId())[0])).getName();
-  if (firstField == "Checkpoint") {
-    copyXMLreader2XMLwriter((*xmlr)["Checkpoint"]["hemocell"], xmlw["Checkpoint"]);
-  } else {
-    copyXMLreader2XMLwriter((*xmlr)["hemocell"], xmlw["Checkpoint"]);
-  }
+  // From HemoCell's own reading of the file: Palabos' XMLreader gives every
+  // occurrence of a repeated element without an id attribute the same id,
+  // so it keeps only the last <component> or <species>.
+  plb::XMLwriter & configuration = xmlw["Checkpoint"]["hemocell"];
+  configuration.setString("");
+  copyConfiguration(hemocell.cfg->hemocellElement(), configuration);
   xmlw["Checkpoint"]["General"]["Iteration"].set(iter);
   xmlw["Checkpoint"]["General"]["OutDirectory"].set(plb::global::directories().getOutputDir());
   // State that cannot be re-derived from the input files at restart.
@@ -402,6 +364,10 @@ void HemoCellFields::saveCheckPointDescription(XMLreader * xmlr, unsigned int it
     xmlw["Checkpoint"]["General"]["PorousMedium"]["WallResistance"].set(porousMedium->wallResistance(), 17);
     xmlw["Checkpoint"]["General"]["PorousMedium"]["BoundCells"].set(porousMedium->boundCellsRecord());
     xmlw["Checkpoint"]["General"]["PorousMedium"]["DepositedVolume"].set(porousMedium->depositedSolidVolume(), 17);
+  }
+  if (scalars) {
+    // Checked by ScalarTransport::restore().
+    xmlw["Checkpoint"]["General"]["Scalars"]["Species"].set(scalars->speciesRecord());
   }
 
   const std::string file = hemo::global.checkpointDirectory + "checkpoint.xml";
@@ -439,6 +405,14 @@ void HemoCellFields::checkCheckPointFingerprint(XMLreader & documentXML) {
   } catch (plb::PlbIOException & e) { porousCheckpoint = false; }
   if (porousCheckpoint && !porousMedium) {
     fatal("(Checkpoint) The checkpoint has a porous medium, this run has none (no <porousMedium> section).");
+  }
+  bool scalarCheckpoint = true;
+  try {
+    std::string species;
+    documentXML["Checkpoint"]["General"]["Scalars"]["Species"].read(species);
+  } catch (plb::PlbIOException & e) { scalarCheckpoint = false; }
+  if (scalarCheckpoint && !scalars) {
+    fatal("(Checkpoint) The checkpoint has scalars, this run has none (no <scalars> section).");
   }
 
   std::string layout, types;
@@ -482,16 +456,6 @@ void HemoCellFields::checkCheckPointFingerprint(XMLreader & documentXML) {
   if (!configuration.empty() && configuration != HEMOCELL_BUILD_CONFIGURATION) {
     hlog << "(HemoCell) (CellFields) WARNING: the checkpoint was written with the compile-time configuration "
          << configuration << ", this build has " << HEMOCELL_BUILD_CONFIGURATION << "." << endl;
-  }
-}
-
-void HemoCellFields::loadCEPACfield(const std::string & checkpointDirectory) {
-  if (!(global.enableCEPACfield && CEPACfield)) { return; }
-  // Checkpoints written before the CEPAC field was saved do not contain it.
-  if (file_exists(checkpointDirectory + "CEPAC.plb")) {
-    plb::parallelIO::load(checkpointDirectory + "CEPAC", *CEPACfield, true);
-  } else {
-    hlog << "(HemoCell) (CellFields) WARNING: checkpoint contains no CEPAC field, it keeps its initial state." << endl;
   }
 }
 
