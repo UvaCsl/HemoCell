@@ -70,7 +70,10 @@ Copy ``examples/template`` (or start from a similar example), name the source
 after the directory, add the directory to the list in
 ``examples/CMakeLists.txt`` (or ``cases/CMakeLists.txt``) and its executable
 path to ``.gitignore``. Link ``hemocell`` or the variant library the case needs
-(``hemocell_interior_viscosity``, ``hemocell_solidify_mechanics``).
+(``hemocell_interior_viscosity``). A case that creates its lattice itself
+passes ``hemo::newFluidDynamics(*cfg)`` as the background dynamics, so that it
+gets the Guo-Darcy dynamics when the configuration enables the porous
+medium.
 
 Adding tests
 ------------

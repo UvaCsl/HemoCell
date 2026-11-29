@@ -43,15 +43,12 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 /*
  * Optional features. They are off by default, i.e. in the base library
  * `hemocell`. The library variants switch one on for themselves and for the
- * cases that link them (CMakeLists.txt): hemocell_solidify_mechanics defines
- * SOLIDIFY_MECHANICS, hemocell_interior_viscosity INTERIOR_VISCOSITY. To
- * change a default for every library, uncomment its #define here.
+ * cases that link them (CMakeLists.txt): hemocell_interior_viscosity defines
+ * INTERIOR_VISCOSITY. To change a default for every library, uncomment its
+ * #define here. Solidification of platelets (formerly SOLIDIFY_MECHANICS) is
+ * part of every library and switched on at run time
+ * (<parameters><enableSolidifyMechanics>).
  */
-// Solidification of platelets near binding sites (cases/solidify_example).
-#ifndef SOLIDIFY_MECHANICS
-//#define SOLIDIFY_MECHANICS
-#endif
-
 // Interior viscosity of cells; adds data to every particle, performance impact.
 #ifndef INTERIOR_VISCOSITY
 //#define INTERIOR_VISCOSITY
@@ -66,11 +63,13 @@ Euler [1], Adams-Bashforth [2]
 #endif
 
 /*
-Select BGK dynamics with Guo's forcing method.
+Fluid lattice: D3Q19 with an external force (Guo's forcing method) and a porous
+resistance per node (config/hemoDescriptors.h). The dynamics are BGK with Guo
+forcing, or hemo::GuoDarcyBGKdynamics with a porous medium (core/porousDynamics.h).
 */
 #ifndef DESCRIPTOR
-#include "latticeBoltzmann/nearestNeighborLattices3D.h"
-#define DESCRIPTOR plb::descriptors::ForcedD3Q19Descriptor
+#include "hemoDescriptors.h"
+#define DESCRIPTOR hemo::descriptors::ForcedPorousD3Q19Descriptor
 #endif
 
 #ifndef CEPAC_DESCRIPTOR
@@ -211,11 +210,6 @@ constexpr T MaxCellPersistenceLength = 9.0;
 #else
 #define HEMOCELL_CONFIGURATION_FORCE_LIMIT ",FORCE_LIMIT=none"
 #endif
-#ifdef SOLIDIFY_MECHANICS
-#define HEMOCELL_CONFIGURATION_SOLIDIFY ",SOLIDIFY_MECHANICS"
-#else
-#define HEMOCELL_CONFIGURATION_SOLIDIFY ""
-#endif
 #ifdef INTERIOR_VISCOSITY
 #define HEMOCELL_CONFIGURATION_INTERIOR ",INTERIOR_VISCOSITY"
 #else
@@ -233,8 +227,7 @@ constexpr T MaxCellPersistenceLength = 9.0;
 #define HEMOCELL_BUILD_CONFIGURATION                                                 \
   HEMOCELL_CONFIGURATION_VERSION HEMOCELL_CONFIGURATION_TYPES                        \
   HEMOCELL_CONFIGURATION_INTEGRATION HEMOCELL_CONFIGURATION_FORCE_LIMIT              \
-  HEMOCELL_CONFIGURATION_SOLIDIFY HEMOCELL_CONFIGURATION_INTERIOR                    \
-  HEMOCELL_CONFIGURATION_PARMETIS
+  HEMOCELL_CONFIGURATION_INTERIOR HEMOCELL_CONFIGURATION_PARMETIS
 // clang-format on
 
 namespace hemo {

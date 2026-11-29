@@ -8,6 +8,50 @@ In this changelog, we consider the following classes of changes:
 
 3.0 (unreleased)
 ----------------
+* Porous-medium groundwork (work package 0 of
+  `doc/plans/thrombus_porosity_scalars_plan.md`; the same arithmetic as
+  before: bit-identical results when built with `-ffp-contract=off`, equal to
+  round-off with the compiler's default multiply-add contraction)
+  * The fluid descriptor (`DESCRIPTOR`) is
+    `hemo::descriptors::ForcedPorousD3Q19Descriptor` (`config/hemoDescriptors.h`):
+    D3Q19 with a fourth external scalar per node, the porous resistance
+    `alpha` (0 in free fluid; the force reset of `iterate()` leaves it). A node
+    takes 8 bytes more. Its Guo force term and streaming are Palabos'
+    ForcedD3Q19 specialisations, so lattices do the arithmetic of
+    `ForcedD3Q19Descriptor` lattices (a pipeflow run is identical bit for bit
+    to one of the previous version when both are built with
+    `-ffp-contract=off`).
+    Code that copies a node's external field must use
+    `ExternalField::numScalars`.
+  * Checkpoints record the lattice layout (`<LatticeLayout>`: descriptor,
+    populations, external scalars, size of `T`), and a restart with another
+    layout is a fatal error. **Checkpoints written before this change cannot
+    be restarted** (their lattice files have three external scalars); the
+    error says so. Checkpoints of the former `hemocell_solidify_mechanics`
+    variant are no longer refused for their particle layout.
+  * `hemo::GuoDarcyBGKdynamics` (`core/porousDynamics.h`): BGK with Guo forcing
+    and the Darcy drag `-alpha u`, evaluated implicitly within each node
+    (stable for every `alpha >= 0`, exact Darcy velocity; identical to the Guo
+    dynamics where `alpha = 0`). `hemo::newFluidDynamics(cfg)` chooses it when
+    the configuration has a `<porousMedium>` section (the porous medium
+    itself follows in a later work package), otherwise the Guo dynamics as
+    before. `initializeLattice()` and `initializeLatticeFromFlagMatrix()` use
+    it and take an optional background dynamics.
+  * Tests: `largestScaledDifference()` (`tests/integration/pipeflow_setup.h`)
+    compares runs that do the same arithmetic by different code paths to
+    round-off, scaled per quantity; the Guo-Darcy regression tests use it.
+    The cost of the wider node: +4.3 % run time for `examples/pipeflow` on 4
+    ranks, +2 % for the fluid-dominated `Performance.cube`.
+  * `hemo::shearRate(cell)` (`helper/shearRate.h`): the local shear rate
+    `sqrt(2 S:S)` [1/s] of a node from its non-equilibrium stress, with the
+    force correction of Guo forcing (`shearRateLattice()` in lattice units);
+    validated in Couette and Poiseuille flow. Not used by binding yet.
+  * Solidification is part of the base library: the `SOLIDIFY_MECHANICS`
+    option and the `hemocell_solidify_mechanics` library are gone; the flag
+    lives in former padding of the particle record (its size is unchanged and
+    a test checks it). `<parameters><enableSolidifyMechanics>` switches it on
+    as before. `hemocell_solidify_mechanics` remains as a CMake alias of
+    `hemocell` for cases that link it; the shipped cases link `hemocell`.
 * Fixes that change simulation results
   * WBC model with interior viscosity: the vertex normals (`normalDirection`)
     were never computed for WBC model (only the RBC model did it), so the membrane

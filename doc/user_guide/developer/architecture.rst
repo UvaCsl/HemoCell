@@ -12,10 +12,23 @@ Object structure
 
 ``hemo::HemoCell`` (``hemocell.h``, ``core/hemoCell.cpp``) owns one simulation:
 
-* ``lattice`` -- the Palabos ``MultiBlockLattice3D<T,DESCRIPTOR>`` (D3Q19, BGK
-  with Guo forcing). With a pre-inlet there are two lattices
-  (``preinlet_lattice``/``domain_lattice``); ``lattice`` is the one this rank
-  works on.
+* ``lattice`` -- the Palabos ``MultiBlockLattice3D<T,DESCRIPTOR>``.
+  ``DESCRIPTOR`` is ``hemo::descriptors::ForcedPorousD3Q19Descriptor``
+  (``config/hemoDescriptors.h``): D3Q19 with four external scalars per node,
+  the force (three, an acceleration as in Palabos, reset by ``iterate()``) and
+  a porous resistance ``alpha`` (one, 0 in free fluid; the force reset leaves it
+  alone). The background dynamics come from ``hemo::newFluidDynamics(cfg)``
+  (``core/porousDynamics.h``): BGK with Guo forcing, or, if the configuration
+  has a ``<porousMedium>`` section, ``hemo::GuoDarcyBGKdynamics``, which adds
+  the drag ``-alpha u`` implicitly within each node and does the arithmetic of
+  the Guo dynamics where ``alpha = 0``. The Guo force term and the streaming
+  of the descriptor are Palabos' ForcedD3Q19 specialisations, so the lattice
+  does the arithmetic of a ``ForcedD3Q19Descriptor`` lattice. Built with
+  ``-ffp-contract=off`` both equalities hold bit for bit; with the
+  multiply-add contraction GCC applies to C++ by default (``fast``), code
+  paths that are equal as written can round differently, at round-off level. With a pre-inlet there are
+  two lattices (``preinlet_lattice``/``domain_lattice``); ``lattice`` is the
+  one this rank works on.
 * ``cellfields`` -- ``hemo::HemoCellFields`` (``core/hemoCellFields.*``): all
   cell types and the particle field.
 * ``cfg`` -- the configuration (``config/config.*``), and ``preInlet``,
@@ -261,15 +274,26 @@ for a pre-inlet), the CEPAC, binding-site or interior-viscosity fields when
 enabled, and, last, ``checkpoint.xml``: the configuration under
 ``<Checkpoint><hemocell>`` plus ``<General>`` with the iteration, output
 directory, number of cells, last output iteration and a build fingerprint
-(``ParticleLayout``: size of the particle records and the compile-time
-features that change them; ``CellTypes``: name and vertex count in
-``addCellType()`` order; ``dx``, ``dt``). Previous files, including
+(``LatticeLayout``: descriptor, number of populations and external scalars,
+size of ``T``; ``ParticleLayout``: size of the particle records and the
+compile-time features that change them; ``CellTypes``: name and vertex count
+in ``addCellType()`` order; ``dx``, ``dt``). Previous files, including
 ``checkpoint.xml``, are renamed to ``*.old`` first, and ``checkpoint.xml`` is
 written under a temporary name and renamed into place. A save that is
 interrupted therefore leaves no ``checkpoint.xml``; the previous checkpoint is
 complete in the ``*.old`` files (rename them back to restart from it).
 ``load()`` checks the fingerprint and stops with a fatal error on a mismatch,
-since the particle data are raw bytes; checkpoints without one (older
-versions) load with a warning. Case-level state (e.g. a body force) is the
+since the lattice and particle data are raw bytes. A checkpoint without a
+``LatticeLayout`` was written with ``ForcedD3Q19Descriptor`` lattices (three
+external scalars) and is refused by builds with another lattice layout, such
+as the current default; checkpoints without the other entries (older
+versions) load with a warning if their lattice layout matches. The particle
+layout of the former ``hemocell_solidify_mechanics`` variant (marked
+``SOLIDIFY_MECHANICS``) is accepted: its records are those of every build now.
+The lattice files also hold each node's dynamics, so a restart brings back
+the Guo-Darcy dynamics whatever background dynamics the restarted lattice was
+created with. Continuing from a restart is not bit for bit the same as
+continuing the original run: the particles come back in another storage
+order, which changes the summation order of force spreading. Case-level state (e.g. a body force) is the
 case's responsibility: restart a case by passing ``checkpoint.xml`` as its
 configuration and following its ``cfg->checkpointed`` branch.

@@ -60,13 +60,16 @@ Setting up the fluid
 
    * - Member
      - Purpose
-   * - ``initializeLattice(management)``
+   * - ``initializeLattice(management[, dynamics])``
      - Create the fluid lattice from a Palabos ``MultiBlockManagement3D``. Call
-       after defining any pre-inlets and before ``initializeCellfield()``.
-   * - ``initializeLatticeFromFlagMatrix(management, flagMatrix)``
+       after defining any pre-inlets and before ``initializeCellfield()``. The
+       optional background dynamics (owned by the lattice afterwards) default
+       to ``hemo::newFluidDynamics(*cfg)``.
+   * - ``initializeLatticeFromFlagMatrix(management, flagMatrix[, dynamics])``
      - Create the fluid lattice of a voxelised geometry (no pre-inlet):
        bounce-back walls where the flag matrix is 0, no periodicity, fluid at
-       rest. Then call ``lattice->initialize()``. The geometry itself comes from
+       rest. Then call ``lattice->initialize()``. Background dynamics as for
+       ``initializeLattice()``. The geometry itself comes from
        ``getFlagMatrixFromSTL(*cfg, voxelizedDomain, flagMatrix)``, which reads
        ``<domain><geometry>`` and the related settings (see ``examples/pipeflow``).
    * - ``lattice``
@@ -151,8 +154,9 @@ Optional physics
        ``timestep`` in iterations, equal to the cell–cell repulsion interval if
        both are enabled).
    * - ``enableSolidifyMechanics(name)``
-     - Enable solidification (clotting) for a cell type. Requires the
-       ``SOLIDIFY_MECHANICS`` build (see :ref:`constants`).
+     - Enable solidification (clotting) for a cell type; needs
+       ``<parameters><enableSolidifyMechanics>1`` in the configuration. Part of
+       every library build.
 
 Output and checkpointing
 ------------------------

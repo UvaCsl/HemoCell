@@ -94,8 +94,8 @@ computation (both are compile-time features, see :ref:`constants`):
   :ref:`cases/cellCollision_interior_viscosity:Colliding cells with interior viscosity`.
 * **Solidification mechanics** — used to model thrombus (clot) formation by
   freezing cells in place under certain conditions, enabled with
-  ``HemoCell::enableSolidifyMechanics()`` and the
-  ``SOLIDIFY_MECHANICS`` build option.
+  ``HemoCell::enableSolidifyMechanics()`` and
+  ``<parameters><enableSolidifyMechanics>``.
 
 .. note::
 

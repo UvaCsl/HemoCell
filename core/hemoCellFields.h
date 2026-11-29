@@ -91,8 +91,9 @@ private:
 public:
   /// Load a checkpoint, store the current iteration in `iter`. Checks the
   /// build fingerprint written by saveCheckPointDescription() (fatal error on
-  /// a mismatch; older checkpoints without one load with a warning).
-  /// Collective.
+  /// a mismatch, and for checkpoints whose lattice files this build cannot
+  /// read; older checkpoints without a particle fingerprint whose lattice
+  /// matches load with a warning). Collective.
   void load(plb::XMLreader * documentXML, unsigned int & iter, Config * cfg = NULL);
   /// Write the checkpoint data files, after renaming the previous ones
   /// (including checkpoint.xml) to `.old`. checkpoint.xml itself is written
@@ -107,7 +108,11 @@ public:
 
 private:
   /// Fatal error if the build fingerprint of a checkpoint does not match this
-  /// build and setup; warning if the checkpoint has none (older versions).
+  /// build and setup: lattice cell layout (descriptor, populations, external
+  /// scalars, size of T; checkpoints without the record have the former
+  /// ForcedD3Q19 layout), particle record layout, cell types, dx and dt.
+  /// Warning if the checkpoint has no particle fingerprint (older versions)
+  /// or another compile-time configuration.
   void checkCheckPointFingerprint(plb::XMLreader & documentXML);
   /// Load the CEPAC field from a checkpoint directory if it is enabled and present.
   void loadCEPACfield(const std::string & checkpointDirectory);

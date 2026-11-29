@@ -219,7 +219,6 @@ void PltSimpleModel::ParticleMechanics(map<plint, vector<HemoCellParticle *>> & 
   }
 }
 
-#ifdef SOLIDIFY_MECHANICS
 void PltSimpleModel::solidifyMechanics(const std::map<plint, std::vector<int>> & ppc,
                                        std::vector<HemoCellParticle> & particles,
                                        plb::BlockLattice3D<T, DESCRIPTOR> * fluid,
@@ -272,7 +271,6 @@ void PltSimpleModel::solidifyMechanics(const std::map<plint, std::vector<int>> &
     }
   }
 }
-#endif
 
 void PltSimpleModel::statistics() {
   hlog << "(Cell-mechanics model) Reduced-model parameters for " << cellField.name << " cellfield" << std::endl;

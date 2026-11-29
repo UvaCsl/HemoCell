@@ -355,8 +355,9 @@ Compiling examples with special features
 
 By default the examples are linked to the default HemoCell library
 (``libhemocell.a``). However, some examples require additional features to be
-enabled in the library. Currently, these consist of interior viscosity,
-solidification mechanics, and load-balancing through ``Parmetis``. To enable
+enabled in the library. Currently, these consist of interior viscosity and
+load-balancing through ``Parmetis`` (solidification mechanics are part of
+every library and switched on at run time). To enable
 these features, you are required to change the compilation target of your
 example. This can be done by modifying the ``target_link_libraries`` command in
 the ``CMakeLists.txt`` located in your example directory. To enable either of
@@ -364,7 +365,6 @@ those options, please change the line accordingly:
 
 - Default: ``target_link_libraries(${EXEC} ${PROJECT_NAME})``
 - Interior viscosity: ``target_link_libraries(${EXEC} ${PROJECT_NAME}_interior_viscosity)``
-- Solidify mechanics: ``target_link_libraries(${EXEC} ${PROJECT_NAME}_solidify_mechanics)``
 - Load-balancing: ``target_link_libraries(${EXEC} ${PROJECT_NAME}_parmetis)``
 
 This changes the target library of your example to the corresponding library with

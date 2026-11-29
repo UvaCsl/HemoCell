@@ -133,8 +133,8 @@ config/constant_defaults.h
 This file is the one place for the compile-time configuration of HemoCell:
 every library and every **case.cpp** is compiled with it. The optional
 features are off by default; the library variants switch one on for themselves
-and the cases that link them (``hemocell_solidify_mechanics``,
-``hemocell_interior_viscosity``; a case selects one in its ``CMakeLists.txt``). To change a default for every library, edit this file.
+and the cases that link them (``hemocell_interior_viscosity``; a case selects
+one in its ``CMakeLists.txt``). To change a default for every library, edit this file.
 The effective configuration is printed at the top of the log of every run
 (``Compile-time configuration: ...``) and stored in its checkpoints; a case
 compiled with another configuration than the library it links (e.g. linked
@@ -143,9 +143,6 @@ against the wrong variant) stops with an error at start-up. The version
 documentation read it from this file. Below we listed the options present in
 this file and when you can use them
 
-* ``SOLIDIFY_MECHANICS`` Solidification of platelets near binding sites
-  (``cases/solidify_example``); off by default, on in
-  ``hemocell_solidify_mechanics``.
 * ``INTERIOR_VISCOSITY`` Enable if you want to run cases with interior
   viscosity, adds two vectors to the HemoCellparticle class, and thus has a
   measurable performance impact (don't enable when not needed); off by
@@ -153,9 +150,13 @@ this file and when you can use them
 * ``HEMOCELL_MATERIAL_INTEGRATION`` Defines how the velocity of the fluid is
   integrated to the particles. Euler [1] or Adams-Bashforth [2]. See
   ``src/hemoCellParticle.h`` for implementation details
-* ``DESCRIPTOR`` The collision operator and dimensionality of the underlying
-  lattice boltzmann fluid. This collision operator is only used in the Palabos
-  part of HemoCell, find more information about it on `Palabos`_.
+* ``DESCRIPTOR`` The lattice of the fluid: velocity set and the external
+  scalars of every node. The default,
+  ``hemo::descriptors::ForcedPorousD3Q19Descriptor``
+  (``config/hemoDescriptors.h``), is D3Q19 with the force and a porous
+  resistance per node. Checkpoints record it; a build with another descriptor
+  cannot restart them. More about descriptors on `Palabos`_.
+
 * ``FORCE_LIMIT`` Limits the force the particles can exert on the fluid field.
   This means that a particle can deform more, but in return the fluid field
   stays stable. The force is in picoNewton.
@@ -166,6 +167,12 @@ this file and when you can use them
 * ``T`` It is possible to define ``T`` as float instead of double, this
   decreases accuracy but increases speed, also decreases memory footprint.
 * ``constructMeshElement`` (shape constants in ``namespace hemo``)
+
+Solidification of platelets near binding sites (``cases/solidify_example``,
+formerly the ``SOLIDIFY_MECHANICS`` option and the
+``hemocell_solidify_mechanics`` library) is part of every library and enabled
+at run time with ``<parameters><enableSolidifyMechanics>``. The name
+``hemocell_solidify_mechanics`` still links the base library.
 
   * ``RBC_FROM_SPHERE`` create the RBC model from mathematical equations (see
     HemoCell paper), accepts a minimum number of to be created vertices.

@@ -914,7 +914,6 @@ T HemoCellParticleField::eigenValueFromCell(plb::Cell<T, DESCRIPTOR> & cell) {
 }
 
 void HemoCellParticleField::prepareSolidification() {
-#ifdef SOLIDIFY_MECHANICS
   for (HemoCellField * type : cellFields->cellFields) {
     ppc_up_to_date = false;
     if (type->doSolidifyMechanics) {
@@ -923,14 +922,9 @@ void HemoCellParticleField::prepareSolidification() {
                                          type->ctype, *this);
     }
   }
-#else
-  fatal("prepareSolidification() needs a library built with SOLIDIFY_MECHANICS.");
-#endif
 }
 
 void HemoCellParticleField::solidifyCells() {
-#ifdef SOLIDIFY_MECHANICS
-
   // Remove any to be removed particles (tagged with `tag == 1`).
   removeParticles(1);
   if (!pg_up_to_date) { update_pg(); }
@@ -978,9 +972,6 @@ void HemoCellParticleField::solidifyCells() {
       }
     }
   }
-#else
-  fatal("solidifyCells() needs a library built with SOLIDIFY_MECHANICS.");
-#endif
 }
 
 

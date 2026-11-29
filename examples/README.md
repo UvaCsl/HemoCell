@@ -30,12 +30,11 @@ To add example case `$new_example`:
 - Ensure the right variant of the available `hemocell` libraries is linked
   against. By default the standard library is used, i.e. `libhemocell.a`.
   However, when requiring specific compilation features, such as
-  `interior viscosity`, `solidification mechanics`, or `parmetis`, the
+  `interior viscosity` or `parmetis`, the
   corresponding library needs to be selected. If this applies, change the last
   argument `${PROJECT_NAME}` in following line
   `target_link_libraries(${EXEC_NAME} ${PROJECT_NAME})` to one of the following
   - `${PROJECT_NAME}_interior_viscosity`
-  - `${PROJECT_NAME}_solidify_mechanics`
   - `${PROJECT_NAME}_parmetis`
 - Build `hemocell` as usual or provide `--target "$new_example$"` to only
   compile the newly added example.

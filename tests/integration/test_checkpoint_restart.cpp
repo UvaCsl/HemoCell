@@ -156,6 +156,55 @@ TEST(Checkpoint, MismatchingParticleLayoutIsRejected) {
   expectRestartRejected(checkpointFile, "particle records");
 }
 
+TEST(Checkpoint, MismatchingLatticeLayoutIsRejected) {
+  const std::string checkpointFile = writeCheckpoint();
+  replaceInFile(checkpointFile, "externalScalars=", "externalScalars=1");
+  expectRestartRejected(checkpointFile, "cell layout");
+}
+
+// Checkpoints written before the lattice layout was recorded have
+// ForcedD3Q19 lattices with three external scalars; this build cannot read
+// their lattice files.
+TEST(Checkpoint, CheckpointWithoutLatticeLayoutIsRejected) {
+  const std::string checkpointFile = writeCheckpoint();
+  if (plb::global::mpi().isMainProcessor()) {
+    std::ifstream in(checkpointFile.c_str());
+    std::stringstream text;
+    text << in.rdbuf();
+    std::string content = text.str();
+    const std::string::size_type begin = content.find("<LatticeLayout>");
+    const std::string::size_type end = content.find("</LatticeLayout>");
+    ASSERT_NE(begin, std::string::npos);
+    ASSERT_NE(end, std::string::npos);
+    content.erase(begin, end + std::string("</LatticeLayout>").size() - begin);
+    std::ofstream out(checkpointFile.c_str());
+    out << content;
+  }
+  plb::global::mpi().barrier();
+  expectRestartRejected(checkpointFile, "descriptor=ForcedD3Q19,q=19,externalScalars=3");
+}
+
+// The former hemocell_solidify_mechanics variant marked its particle layout
+// with ",SOLIDIFY_MECHANICS"; its records are those of every build now.
+TEST(Checkpoint, ParticleLayoutOfTheFormerSolidifyVariantIsAccepted) {
+  const std::string checkpointFile = writeCheckpoint();
+  // The particle layout ends with MATERIAL_INTEGRATION=<n>; it comes before
+  // the build configuration, which contains the same text.
+  const std::string integration = "MATERIAL_INTEGRATION=" + std::to_string(HEMOCELL_MATERIAL_INTEGRATION);
+  replaceInFile(checkpointFile, integration, integration + ",SOLIDIFY_MECHANICS");
+  char * args[] = {(char *)"test", NULL};
+  std::vector<char> path(checkpointFile.begin(), checkpointFile.end());
+  path.push_back('\0');
+  hemo::FatalErrorsThrow guard;
+  hemo::HemoCell hemocell(path.data(), 0, args, hemo::HemoCell::MPIHandle::External);
+  PipeflowSetup setup;
+  setupPipeflow(hemocell, setup);
+  try {
+    hemocell.loadCheckPoint();
+  } catch (const hemo::FatalError & e) { ADD_FAILURE() << e.what(); }
+  EXPECT_EQ(hemocell.iter, 10u);
+}
+
 // A checkpoint records the compile-time configuration it was written with
 // (config/constant_defaults.h), for the record; a restart only warns if it
 // differs (the particle layout is checked separately).

@@ -89,7 +89,7 @@ jobs:
       - name: Build library, variants, tests, examples and cases
         run: >
           cmake --build build-${{ matrix.preset }} --target
-          hemocell hemocell_interior_viscosity hemocell_solidify_mechanics
+          hemocell hemocell_interior_viscosity
           hemocell_test hemocell_examples hemocell_cases
 
       - name: Test

@@ -60,9 +60,9 @@ public:
 
     unsigned char celltype;
 
-#ifdef SOLIDIFY_MECHANICS
+    /// Set when the cell is to bind (solidify); fits into padding, so the
+    /// record has the same size as without it.
     bool solidify;
-#endif
   };
 
   serializeValues_t sv;
@@ -144,9 +144,7 @@ public:
 #if HEMOCELL_MATERIAL_INTEGRATION == 2
     sv.vPrevious = {0., 0., 0.};
 #endif
-#ifdef SOLIDIFY_MECHANICS
     sv.solidify = false;
-#endif
     force_total = {0., 0., 0.};
 #ifdef INTERIOR_VISCOSITY
     normalDirection = {0., 0., 0.};

@@ -92,12 +92,13 @@ Build details that matter:
 |---|---|
 | `hemocell` | Base target |
 | `hemocell_interior_viscosity` | `INTERIOR_VISCOSITY` |
-| `hemocell_solidify_mechanics` | `SOLIDIFY_MECHANICS` |
 | `hemocell_parmetis` | `HEMO_PARMETIS`; available only when ParMETIS is found |
 
+Solidification of platelets (formerly `SOLIDIFY_MECHANICS`) is part of every
+library and switched on at run time; `hemocell_solidify_mechanics` is a
+deprecated CMake alias of `hemocell` (it cannot be built as a `--target`).
 Select the appropriate library in the case's `target_link_libraries`, following
-`examples/cellCollision_interior_viscosity/CMakeLists.txt` or
-`cases/solidify_example/CMakeLists.txt`. Feature definitions are public so clients
+`examples/cellCollision_interior_viscosity/CMakeLists.txt`. Feature definitions are public so clients
 and libraries agree on class layouts. Do not enable a layout-changing macro only
 in an executable or link incompatible variants together. Combined features need
 an explicitly consistent build; the existing targets do not represent every
@@ -114,6 +115,25 @@ XML/per-cell setup are separate from compiled support. Changes to these
 defaults affect every target and can change particle layout, performance and
 checkpoint compatibility.
 
+The fluid descriptor (`DESCRIPTOR`, `config/hemoDescriptors.h`) is
+`hemo::descriptors::ForcedPorousD3Q19Descriptor`: D3Q19 with four external
+scalars per node, the force (`forceBeginsAt`, 3) and the porous resistance
+`alpha` (`resistanceBeginsAt`, 1). Code that copies or captures a node's
+external field uses `ExternalField::numScalars`, not 3. The descriptor reuses
+Palabos' `ForcedD3Q19Descriptor` force templates and streaming (specialisations
+in that header), so a lattice does the same arithmetic as a ForcedD3Q19
+lattice; keep it so when touching the header. HemoCell is built with the
+compiler's default floating-point contraction (GCC: `-ffp-contract=fast` for
+C++), so two code paths that are equal as written (e.g. Guo and Guo-Darcy
+dynamics at `alpha = 0`, or the same case before and after a descriptor
+change) can differ at round-off level; with `-ffp-contract=off` they are
+equal bit for bit. Bit-for-bit reproducibility holds for the same binary. Lattices get their background
+dynamics from `hemo::newFluidDynamics(cfg)` (`core/porousDynamics.h`; Guo
+forcing, or `GuoDarcyBGKdynamics` with a `<porousMedium>` section), and
+`initializeLattice()`/`initializeLatticeFromFlagMatrix()` take an optional
+background dynamics. Checkpoints record the lattice layout and refuse a
+different one (fatal).
+
 ## Source layout and responsibilities
 
 | Location | Responsibility |
@@ -125,9 +145,10 @@ checkpoint compatibility.
 | `core/hemoCellParticleField.*` | Atomic-block particles, spatial/cell lookup structures, force evaluation, repulsion and local coupling |
 | `core/hemoCellParticleDataTransfer.*` | Particle serialization, MPI/local transfers and periodic position/cell-ID offsets |
 | `core/hemoCellFunctional.*`, `core/immersedBoundaryMethod.h` | Palabos processing functionals and IBM interpolation kernels |
+| `core/porousDynamics.*`, `config/hemoDescriptors.h` | Fluid descriptor, Guo-Darcy (porous) dynamics and the fluid-dynamics factory |
 | `mechanics/` | `CellMechanics`, RBC/PLT/WBC/malaria force laws, reference cell constants, SI–LBM conversion in `Parameters` |
 | `config/` | XML access, compile-time constants, global runtime settings and logging |
-| `helper/` | Arrays/geometry, mesh generation/metrics, cell/fluid/particle statistics, voxelization, stretching, pre-inlets, load balancing, profiling and optional physics helpers |
+| `helper/` | Arrays/geometry, mesh generation/metrics, cell/fluid/particle statistics, local shear rate (`shearRate.h`), voxelization, stretching, pre-inlets, load balancing, profiling and optional physics helpers |
 | `io/` | Initial positions, HDF5 fields, CSV summaries and output field extraction |
 | `examples/` | User-facing simulation drivers and their XML, position and geometry inputs |
 | `cases/` | Research cases, including experimental or incompletely validated features; validate before treating them as reference behavior |
@@ -248,7 +269,8 @@ Configuration conventions:
   particle pointer across container mutation or synchronization.
 - `serializeValues_t` is transferred as raw bytes. Changing member types,
   ordering, precision or feature macros affects MPI transfer and potentially
-  checkpoint compatibility. Review send/receive, local/periodic/pre-inlet paths
+  checkpoint compatibility. New flags go into its padding;
+  `tests/unit/test_particle_record.cpp` checks that its size is unchanged. Review send/receive, local/periodic/pre-inlet paths
   and save/load together; do not serialize owning pointers or dynamic containers
   by copying their object bytes.
 - Distinguish absolute coordinates from atomic-block-local coordinates and real
@@ -269,7 +291,15 @@ Configuration conventions:
 - Runs with the same rank count and decomposition are bit-for-bit
   reproducible, checkpoint files included (received particles are unpacked by
   source rank, not arrival order). Keep received data processed in a fixed
-  order, and compare outputs exactly when a change should not alter numerics.
+  order. When a change should not alter numerics, compare exactly if the code
+  path is the same (identical runs, checkpoint round trips); compare to
+  round-off if it does the same arithmetic by another code path (e.g. a
+  feature compiled in but inactive, another dynamics or descriptor, a
+  restart, which reorders the particles), since the default build contracts
+  multiply-adds into FMAs differently per code path. Scale each quantity by
+  its largest value (`largestScaledDifference()` in
+  `tests/integration/pipeflow_setup.h`; tolerances in decision D12 of
+  `doc/plans/thrombus_porosity_scalars_plan.md`).
   Do not use Palabos' `duplicateOverlaps(modif::hemocell)` for the particle
   field: it unpacks in arrival order.
 - Output and statistics must not change the state (currently they do not, bit

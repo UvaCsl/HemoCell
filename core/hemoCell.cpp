@@ -554,23 +554,27 @@ void HemoCell::enableBoundaryParticles(T boundaryRepulsionConstant, T boundaryRe
 }
 
 void HemoCell::initializeLatticeFromFlagMatrix(MultiBlockManagement3D const & management,
-                                               MultiScalarField3D<int> & flagMatrix) {
+                                               MultiScalarField3D<int> & flagMatrix,
+                                               Dynamics<T, DESCRIPTOR> * backgroundDynamics) {
   if (preInlet) { fatal("(HemoCell) With a pre-inlet, create the lattice with initializeLattice()."); }
   if (!(param::tau > 0)) {
     fatal("(HemoCell) Compute the lattice parameters (param::lbm_*_parameters()) before creating the lattice.");
   }
+  if (!backgroundDynamics) { backgroundDynamics = newFluidDynamics(*cfg); }
   if (lattice) { delete lattice; }
   lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
                                                    defaultMultiBlockPolicy3D().getCombinedStatistics(),
                                                    defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-                                                   new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+                                                   backgroundDynamics);
   defineDynamics(*lattice, flagMatrix, lattice->getBoundingBox(), new BounceBack<T, DESCRIPTOR>(1.), 0);
   lattice->toggleInternalStatistics(false);
   lattice->periodicity().toggleAll(false);
   latticeEquilibrium(1., {0., 0., 0.});
 }
 
-void HemoCell::initializeLattice(MultiBlockManagement3D const & management) {
+void HemoCell::initializeLattice(MultiBlockManagement3D const & management,
+                                 Dynamics<T, DESCRIPTOR> * backgroundDynamics) {
+  if (!backgroundDynamics) { backgroundDynamics = newFluidDynamics(*cfg); }
   if (lattice) { delete lattice; }
 
   if (!preInlet) {
@@ -588,17 +592,15 @@ void HemoCell::initializeLattice(MultiBlockManagement3D const & management) {
       lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(
           *domain_lattice_management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
           defaultMultiBlockPolicy3D().getCombinedStatistics(),
-          defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-          new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+          defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(), backgroundDynamics);
 
     } catch (const std::invalid_argument & e) {
       hlog << "(HemoCell) Using default domain management." << endl;
 
-      lattice =
-          new MultiBlockLattice3D<T, DESCRIPTOR>(management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
-                                                 defaultMultiBlockPolicy3D().getCombinedStatistics(),
-                                                 defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-                                                 new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+      lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
+                                                       defaultMultiBlockPolicy3D().getCombinedStatistics(),
+                                                       defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
+                                                       backgroundDynamics);
     }
 
     domain_lattice = lattice;
@@ -669,13 +671,11 @@ void HemoCell::initializeLattice(MultiBlockManagement3D const & management) {
   preinlet_lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(
       *preinlet_lattice_management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
       defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-      new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(), backgroundDynamics->clone());
   domain_lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(
       *domain_lattice_management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
       defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-      new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(), backgroundDynamics);
 
   if (!partOfpreInlet) {
     lattice = domain_lattice;

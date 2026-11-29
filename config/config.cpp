@@ -222,11 +222,6 @@ void loadGlobalConfigValues(hemo::Config * cfg) {
   } catch (std::invalid_argument & e) {}
   try {
     global.enableSolidifyMechanics = (*cfg)["parameters"]["enableSolidifyMechanics"].read<int>();
-#ifndef SOLIDIFY_MECHANICS
-    if (global.enableSolidifyMechanics) {
-      fatal("(Config) enableSolidifyMechanics needs a library built with SOLIDIFY_MECHANICS.");
-    }
-#endif
   } catch (std::invalid_argument & e) {}
 }
 

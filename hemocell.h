@@ -30,6 +30,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 /* CORE libs */
 #include "hemoCellFields.h"
+#include "porousDynamics.h"
 
 /* IO */
 #include "loadBalancer.h"
@@ -314,23 +315,43 @@ public:
   ///Restructure the grid, has an optional argument to specify whether a checkpoint from this iteration is available, default is YES!
   void doRestructure(bool checkpoint_avail = true);
 
-  ///Initialize the fluid field with the given management, should be done after specifing the pre inlets and before initializing the cellfields
-  void initializeLattice(plb::MultiBlockManagement3D const & management);
+  /**
+   * @brief Create the fluid lattice (and, with a pre-inlet, the pre-inlet
+   * lattice) with the given management.
+   *
+   * Call it after specifying the pre-inlet and before initializeCellfield().
+   * The lattice parameters (param::lbm_*_parameters()) must be computed first.
+   * Collective.
+   * @param[in] management block structure of the domain
+   * @param[in] backgroundDynamics dynamics of every node, owned by the lattice
+   *            afterwards (the pre-inlet lattice gets a clone); by default
+   *            newFluidDynamics(*cfg): BGK with Guo forcing, with the implicit
+   *            Darcy drag (GuoDarcyBGKdynamics) if the configuration has a
+   *            `<porousMedium>` section
+   */
+  void initializeLattice(plb::MultiBlockManagement3D const & management,
+                         plb::Dynamics<T, DESCRIPTOR> * backgroundDynamics = nullptr);
 
   /**
    * @brief Create the fluid lattice of a voxelised geometry without a pre-inlet.
    *
    * The lattice gets the blocks of @p management (usually
-   * `voxelizedDomain->getMultiBlockManagement()`) and BGK dynamics with Guo
-   * forcing (relaxation time param::tau); the nodes where @p flagMatrix is 0
-   * become bounce-back walls. Periodicity and internal statistics are
-   * switched off and the fluid is at rest with density 1. Call
+   * `voxelizedDomain->getMultiBlockManagement()`) and the dynamics
+   * @p backgroundDynamics (by default newFluidDynamics(*cfg): BGK with Guo
+   * forcing and relaxation time param::tau, with the implicit Darcy drag if
+   * the configuration has a `<porousMedium>` section); the nodes where
+   * @p flagMatrix is 0 become bounce-back walls. Periodicity and internal
+   * statistics are switched off and the fluid is at rest with density 1. Call
    * `lattice->initialize()` afterwards, after adding any further boundary
    * conditions or periodicity. The lattice parameters (param::lbm_*_parameters())
    * must be computed first. Collective.
+   * @param[in] management block structure of the domain
+   * @param[in] flagMatrix 0 for wall nodes, otherwise fluid
+   * @param[in] backgroundDynamics owned by the lattice afterwards
    */
   void initializeLatticeFromFlagMatrix(plb::MultiBlockManagement3D const & management,
-                                       plb::MultiScalarField3D<int> & flagMatrix);
+                                       plb::MultiScalarField3D<int> & flagMatrix,
+                                       plb::Dynamics<T, DESCRIPTOR> * backgroundDynamics = nullptr);
 
   PreInlet * preInlet = 0;
 

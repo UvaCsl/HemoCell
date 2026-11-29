@@ -1,7 +1,8 @@
 # Development plan: porous thrombus, passive scalars and reaction rules
 
-Status: proposal, nothing implemented. Written against commit `3b81de5`
-(branch `refactor`). File and line references are to that commit.
+Status: WP0 implemented on branch `thrombus` (see "WP0 status" in section 5);
+WP1 to WP6 not started. Written against commit `3b81de5` (branch `refactor`).
+File and line references in sections 2 to 4 are to that commit.
 
 Revision 2: a node whose resistance reaches a threshold `alpha_wall` becomes a
 bounce-back wall instead of a drag node (section 3.1.1, decisions D4, D8, D9).
@@ -13,6 +14,15 @@ Revision 4: transient binding of platelets before permanent binding (tethering
 and translocation along the surface, then arrest), as work package 6 after the
 others (section 3.6, 4.7, decisions D10 and D11).
 
+Revision 5 (after WP0): the Guo force templates of the new descriptor (4.1),
+the cell size in D1, defect 11 (restart is not bit-identical) and its effect on
+the acceptance criteria of WP1, WP2, WP3, WP4 and WP6; the WP0 results.
+
+Revision 6: the maintainer kept D1 despite the WP0 gate (cost accepted) and
+relaxed "bit-identical" to "equal to round-off" for comparisons between
+different code paths, restarts included (D12); the acceptance criteria are
+updated accordingly.
+
 This document is the brief for the agents that implement the work. It has four
 parts:
 
@@ -22,7 +32,8 @@ parts:
 4. work packages with tasks, files, tests and acceptance criteria (sections 5 to 7).
 
 Read `AGENTS.md` and `doc/user_guide/developer/` first. Everything there
-applies (C++11 library code, collective MPI calls, bit-for-bit reproducibility,
+applies (C++11 library code, collective MPI calls, bit-for-bit reproducibility
+of identical runs (see D12 for comparisons between different code paths),
 output does not change state, units documented at every interface, docs and
 `CHANGELOG.md` updated with behaviour).
 
@@ -53,7 +64,7 @@ gate in work package 1.
 
 | # | Decision | Default (recommended) | Alternative | Why the default |
 |---|---|---|---|---|
-| D1 | Where the per-node resistance `alpha` lives and how the drag is applied | One extra external scalar in the fluid descriptor, read by a new collision dynamics that applies the drag implicitly. The new descriptor becomes the default `DESCRIPTOR` of all builds. | (b) same code, but only in a library variant `hemocell_porous`; (c) separate scalar field plus a force pass that adds the drag to the external force before `collideAndStream()`. | Velocity stays consistent everywhere it is computed (interpolation, output, statistics, scalar advection); no extra per-step pass; communicated and checkpointed with the lattice. Cost: +8 bytes per node (176 to 184) and incompatible lattice checkpoints. See 4.1. |
+| D1 | Where the per-node resistance `alpha` lives and how the drag is applied | One extra external scalar in the fluid descriptor, read by a new collision dynamics that applies the drag implicitly. The new descriptor becomes the default `DESCRIPTOR` of all builds. | (b) same code, but only in a library variant `hemocell_porous`; (c) separate scalar field plus a force pass that adds the drag to the external force before `collideAndStream()`. | Velocity stays consistent everywhere it is computed (interpolation, output, statistics, scalar advection); no extra per-step pass; communicated and checkpointed with the lattice. Cost: +8 bytes per node (a Palabos cell grows from 192 to 200 bytes: 19 populations, the external scalars, the statistics flag and the dynamics pointer) and incompatible lattice checkpoints. See 4.1. **WP0 gate:** +4.3 % on pipeflow (above the 2 % gate); the maintainer kept D1 and accepted the cost (2026-11-29). |
 | D2 | Scalar transport solver | New finite-volume solver on `MultiScalarField3D<T>`, flux-limited advection. The existing CEPAC lattice is retired once the new solver covers `cases/CEPAC`. | Repair and generalise the CEPAC advection-diffusion lattice. | Physiological diffusivities are far below what a BGK advection-diffusion lattice can represent at HemoCell's `dx`, `dt` (see 3.2), and a D3Q19 lattice costs 22 doubles per node per species. |
 | D3 | `SOLIDIFY_MECHANICS` compile-time variant | Fold it into the base library and make binding a run-time feature, if `sizeof(serializeValues_t)` does not change (the flag should fit into existing padding; verify). | Keep the variant and add a second test runner linked against it. | `hemocell_test` links only the base library, so binding cannot be tested today. Variants also multiply with D1(b). |
 | D4 | Legacy binding mode (nodes become bounce-back walls) | No separate mode. A component with the permeability law `impermeable` puts its nodes above `alpha_wall`, which reproduces the legacy behaviour through the one conversion mechanism of 3.1.1. | Keep a second code path. | One mechanism to test; the legacy case is its limit. |
@@ -64,6 +75,7 @@ gate in work package 1.
 | D9 | Scalars in clot walls | Clot walls stay part of the scalar domain as diffusion-only nodes (no advection; per-species factor on `D`, default 1). Geometry walls stay impermeable. | Clot walls impermeable to scalars as well. | Agonists are produced on and inside the clot; an impermeable clot would trap or lose them. |
 | D10 | Level of the transient-binding model (WP6) | Deterministic and without bond objects: attractive anchor nodes, plus an optional friction force on tethered vertices that stands for the mean effect of bonds forming and breaking. Both terms confirmed by the maintainer. | Discrete stochastic bonds (a spring per vertex to a fixed wall point, formed and broken with rates). | The default needs no per-bond state, no random numbers and no new communication. An attraction alone is conservative: it holds a platelet near the wall and can pin it, but it does not dissipate, so the friction term supplies the tunable slowing. Discrete bonds are the more faithful model and can replace the force law later behind the same interface (3.6). |
 | D11 | Where the adhesion force is stored | Added to `sv.force_repulsion` in the same update as the repulsion, before the common cap. The arrest counter is a `uint16_t` in the padding of the particle record, if `sizeof(serializeValues_t)` does not change (verify). | A separate force member in the particle record (+24 bytes per vertex, new checkpoint layout). | No change of the particle layout or of checkpoints. Cost: adhesion and repulsion share one output field and one update interval. |
+| D12 | Equality of runs that should agree (decided by the maintainer, 2026-11-29) | Round-off level: a run with a feature compiled in but inactive, the same run with another code path that does the same arithmetic (e.g. Guo and Guo-Darcy dynamics at `alpha = 0`), and the continuation after a restart agree with the reference to round-off, not bit for bit. Exact comparisons remain for the same code path: identical runs (determinism), checkpoint file round trips, the same computation on every block that holds a cell, fluid-only runs on 1 and 2 ranks. | Bit-identical everywhere. | The default build contracts multiply-adds (GCC `-ffp-contract=fast`), so code paths that are equal as written round differently (WP0); restarts reorder the particles (defect 11). Tests check each quantity against its scale, e.g. after a few hundred steps of the pipeflow test case: positions 1e-12, velocities and populations 1e-8, forces 1e-6 (measured in WP0 after 200 to 2000 steps: 2e-14, 5e-11, 2e-8); integer data and switched-off fields exactly. A real change of the arithmetic gives 1e-3 or more. |
 
 ---
 
@@ -171,7 +183,13 @@ because the new work either fixes them or must not copy them.
 9. The binding field's envelopes are never communicated; `refillBindingSites()`
    and the output read it by block.
 10. The checkpoint fingerprint does not cover the lattice cell layout; a
-    descriptor mismatch is only a warning (`BuildConfiguration`).
+    descriptor mismatch is only a warning (`BuildConfiguration`). (Fixed in WP0.)
+11. **Continuing from a restart is not bit-identical** with continuing the
+    original run, with any dynamics, on the same rank count (found in WP0: the
+    pipeflow test case differs after 10 steps in particles and populations).
+    The lattice round trip is exact; the particles come back in another storage
+    order, which changes the summation order of force spreading. Under D12 a
+    restart only has to continue to round-off; task 0 of WP1 adds the test.
 
 ---
 
@@ -674,6 +692,13 @@ count. It is not part of WP6.
   all external scalars; that stays correct.
 * Add the lattice layout (descriptor name, `numScalars`, `sizeof(T)`) to the
   checkpoint fingerprint and make a mismatch fatal with a clear message.
+* Palabos specialises `externalForceTemplatesImpl` (the Guo force term) for
+  exactly `ForcedD3Q19Descriptor<T>` (`latticeBoltzmann/externalForceTemplates3D.h`);
+  any other descriptor gets the generic loops, which are slower and round
+  differently. The new descriptor therefore needs a specialisation that
+  forwards to the ForcedD3Q19 one (both read the force at offset 0); without
+  it neither the bit-identical regression nor the cost measurement of WP0 is
+  meaningful. (Done in WP0, `config/hemoDescriptors.h`.)
 
 Rejected for D1: a pass that adds the drag force (implicit formula) to the
 external field before `collideAndStream()`. The force field is reset at the end
@@ -885,8 +910,8 @@ turn into walls.
   come back twice: as bounce-back dynamics in the lattice file (as the legacy
   code relies on) and as `clotWall.{dat,plb}`; `restore()` checks that they
   agree (4.2).
-* Restart on a different rank count must work; restart must be bit-for-bit on
-  the same rank count.
+* Restart on a different rank count must work; on the same rank count the
+  continuation must agree with the uninterrupted run to round-off (D12).
 * Load balancing: extend `loadBalancingSupported()` to refuse when the porous
   medium or scalars are enabled, and say so in `known_limitations.rst`.
 * Pre-inlet: all new fields live on the domain lattice only. Every collective
@@ -984,7 +1009,8 @@ Tasks
 3. Regression: run the pipeflow integration set-up (`tests/integration/pipeflow_setup.h`)
    with the plain Guo dynamics and with the new dynamics at `alpha = 0`;
    particle positions, velocities and the populations must be identical bit for
-   bit after a few hundred steps on 1 and 2 ranks. Add this as a test.
+   bit after a few hundred steps on 1 and 2 ranks. Add this as a test. (Since
+   D12: equal to round-off.)
 4. Measure the cost of the wider cell and of the new dynamics on
    `tests/performance` (or pipeflow) with the same ranks and workload, using
    `hemo::global.statistics`. **Gate:** report both numbers to the maintainer.
@@ -1003,9 +1029,92 @@ Tasks
    Poiseuille flow (analytic `gamma_dot`, 1 % in the bulk away from walls).
    Do not change the binding criterion yet.
 
-Acceptance: all existing tests pass; `alpha = 0` regression is bit-identical;
+Acceptance: all existing tests pass; `alpha = 0` regression equal to round-off (D12);
 performance numbers reported; old-format checkpoints are refused with a clear
 message.
+
+**WP0 status (branch `thrombus`, based on `dev` 5142383).** Decisions D1 to
+D3 taken with their defaults.
+
+* Task 1: `config/hemoDescriptors.h` (`hemo::descriptors::ForcedPorousD3Q19Descriptor`,
+  `resistanceBeginsAt = 3`), selected as `DESCRIPTOR`, with the forwarding
+  specialisation of the Guo force templates (4.1) and an unrolled streaming
+  specialisation (Palabos has one for ForcedD3Q19 in
+  `latticeBoltzmann/latticeTemplates3D.h`). Nothing else assumed three
+  external scalars except the state capture of the tests (now `numScalars`);
+  `saveExternalForce()` already copied all of them. All libraries, tests,
+  examples and cases build.
+* Task 2: `core/porousDynamics.{h,hh,cpp}`: `hemo::GuoDarcyBGKdynamics`
+  (registered as `BGK_ExternalForce_GuoDarcy`) and `hemo::newFluidDynamics(cfg)`,
+  which returns it when the configuration has a `<porousMedium>` element
+  (`hemo::porousMediumEnabled()`), else the Guo dynamics.
+  `initializeLattice()` and `initializeLatticeFromFlagMatrix()` use it and
+  take an optional background dynamics. The drivers that create their lattice
+  themselves still create Guo dynamics; switching them to the factory belongs
+  to WP1 (when `<porousMedium>` has a meaning and `PorousMedium` checks the
+  background dynamics).
+* Task 3: `PorousDynamics.ZeroResistancePipeflowMatchesGuoToRoundOff` (300
+  steps of the pipeflow test case; particles, populations and external
+  scalars compared with the tolerances of D12, identities and the resistance
+  exactly) passes on 1 and 2 ranks; with GCC 13 the two runs are in fact
+  identical in the test binary (see the note on floating-point contraction
+  below). Also `ZeroResistanceMatchesForcedD3Q19ToRoundOff` (single nodes:
+  Guo on `ForcedD3Q19Descriptor`, Guo and Guo-Darcy with `alpha = 0` on the
+  new descriptor, `collide` and `collideExternal`, to 1e-15) and V1
+  (`UniformDragFollowsTheImplicitUpdateAndReachesDarcyVelocity`: per-step
+  factor to 1e-12, Darcy velocity to 1e-10 for `alpha` = 1e-3, 1, 1e3 at
+  `tau` = 1 and 1.82).
+* Task 4, gate not passed; **the maintainer kept D1 and accepted the cost**. Same machine
+  (24 cores), GCC 13.3, release preset, `-march=native`, Open MPI, interleaved
+  runs, wall time:
+
+  | Case | Baseline (`dev`, ForcedD3Q19, Guo) | New descriptor, Guo | New descriptor, Guo-Darcy (`alpha = 0`) |
+  |---|---|---|---|
+  | `examples/pipeflow`, 4 ranks, 10000 steps, 236 RBC + 17 PLT, `tau` 1.82 | 83.4 to 83.6 s (6 runs) | 87.1 to 87.7 s (5 runs): **+4.3 %** | 87.7 to 88.9 s (5 runs): +0.5 % over Guo |
+  | `Performance.cube` (config-6, 15 RBC, fluid-dominated), 6 ranks, 6000 steps | `iterate` 17.09 / 17.13 s | 17.45 / 17.47 s: +2.0 % | 17.62 s: +0.9 % over Guo |
+
+  Two runs per variant were disturbed by other load and are left out. The
+  cost is the wider cell: a Palabos cell grows from 192 bytes (three cache
+  lines) to 200, so cells straddle cache lines. In the cube profile
+  `collideAndStream` grows by 2 to 3.5 % and the force reset
+  (`setExternalVector`) by about 40 %. Specialising the streaming loop for the
+  new descriptor (as Palabos does for ForcedD3Q19) did not change the result.
+  Options: (b) of D1, the new descriptor only in a variant `hemocell_porous`;
+  accept the cost; or restore 192-byte cells with a Palabos patch that drops
+  the per-cell statistics flag (HemoCell switches internal statistics off),
+  which is a change to `patch/palabos.patch`.
+* Floating-point contraction. HemoCell builds use the compiler's default
+  contraction of multiply-adds (GCC: `-ffp-contract=fast` for C++). Code paths
+  that do the same arithmetic as written then round differently at round-off
+  level where the compiler fuses differently: the pipeflow example differs
+  between the baseline and the new build, and between Guo and Guo-Darcy
+  dynamics at `alpha = 0` in the same build (relative 1e-12 after 20 steps).
+  Built with `-ffp-contract=off`, all three are identical bit for bit after
+  2000 steps with output (particle checkpoint compared with `cmp`). The
+  in-binary regression test of task 3 passes with the default flags, but
+  bit-identity across code paths is not guaranteed by them. This affects the
+  acceptance criteria of later packages that compare a run with a feature
+  enabled but inactive with a run without it ("bit-identical"). Decided
+  (D12): the default build stays; those criteria are "equal to round-off".
+* Task 5: `<LatticeLayout>` in `checkpoint.xml`; a different layout, and a
+  checkpoint without the record (all earlier checkpoints, which have
+  ForcedD3Q19 lattices), are fatal with a message naming both layouts.
+* Task 6: `sizeof(serializeValues_t)` is unchanged with `solidify` always
+  present (120 bytes; `tests/unit/test_particle_record.cpp`). The
+  `SOLIDIFY_MECHANICS` conditionals and option are removed;
+  `hemocell_solidify_mechanics` is a CMake alias of `hemocell` (the shipped
+  cases link `hemocell`); checkpoints of the former variant are accepted.
+* Task 7: `hemo::shearRate()` / `shearRateLattice()` in `helper/shearRate.*`,
+  computed from the non-equilibrium stress with the Guo correction
+  `S = -(omega / (2 rho c_s^2)) (PiNeq + rho a a / 4)`, `a = 2 (u - j / rho)`
+  (the acceleration the dynamics apply, so the drag is included). Couette and
+  Poiseuille flow at `tau` = 1 and 1.82, Guo and Guo-Darcy: largest relative
+  error in the bulk 2e-6 (Couette) and 6.4e-5 (Poiseuille); the tests check
+  0.1 %.
+* Found: defect 11 (restart not bit-identical). The restart test of WP0
+  therefore checks the exact lattice round trip (populations, force,
+  resistance, and the Guo-Darcy dynamics restored into a lattice created with
+  Guo dynamics) rather than the continuation.
 
 ### WP1 Porous medium
 
@@ -1013,6 +1122,10 @@ Goal: a fluid that feels a prescribed solid-fraction field.
 
 Tasks
 
+0. Defect 11, under D12: a test on 1 and 2 ranks that a restart continues the
+   uninterrupted run to round-off (short horizon, tolerances of D12), first
+   for the existing dynamics. Making restarts bit-identical (restoring the
+   particle storage order) is not required.
 1. `PorousMedium` (4.2) with components, permeability laws (unit-tested as pure
    functions against hand-computed values), `refreshResistance()`,
    `exchangeEnvelopes()`.
@@ -1036,9 +1149,10 @@ Tasks
    for choosing `wallResistance`), `xml_files.rst`, `outputs.rst`,
    `hemocell_api.rst`, `known_limitations.rst`.
 
-Acceptance: V1 to V9 pass on 1 and 2 ranks; restart is bit-identical, with
-clot walls and with pending nodes; a run with the porous medium enabled and all
-`phi = 0` is bit-identical to one without; the validated bound of `alpha_wall`
+Acceptance: V1 to V9 pass on 1 and 2 ranks; restart continues to round-off
+(D12), with clot walls and with pending nodes (the clot-wall flags and the
+dynamics exactly); a run with the porous medium enabled and all `phi = 0`
+equals one without to round-off; the validated bound of `alpha_wall`
 is reported.
 
 ### WP2 Binding deposits solid fraction
@@ -1172,8 +1286,8 @@ Tasks
    `known_limitations.rst`, `CHANGELOG.md`, `AGENTS.md`.
 
 Acceptance: T1 to T8 pass on 1 and 2 ranks; with no cell type in the mode
-`tethered` a run is bit-identical to one before WP6; restart during tethering
-is bit-identical.
+`tethered` a run equals one before WP6 to round-off; restart during tethering
+continues to round-off, with the same arrest counters (D12).
 
 ---
 
@@ -1194,10 +1308,10 @@ Porous medium
 | V2 | Channel with bounce-back walls at `z = +-h`, uniform `alpha`, body acceleration `g` | `u(z) = (g/alpha) [1 - cosh(z/delta) / cosh(h/delta)]`, `delta = sqrt(nu_lbm/alpha)`; with `delta >= 3` nodes, L2 error < 2 %; record the error at the production `tau` (about 1.8) |
 | V3 | Channel half free, half porous | Continuity of velocity; flow rate against the analytic two-layer solution, 3 % |
 | V4 | Poiseuille flow between two slabs, three ways: drag nodes just below `alpha_wall` (conversion disabled), the same slabs converted to clot walls, geometry bounce-back walls | Clot walls and geometry walls give identical flow, bit for bit; velocity inside the drag slabs < `2 / alpha_wall` of the peak; report the effective wall position of the drag slabs and the jump in flow rate at conversion, which must lie within what a half-node wall shift explains |
-| V5 | `alpha = 0` everywhere, pipeflow with cells | Bit-identical to the plain Guo dynamics (WP0) |
+| V5 | `alpha = 0` everywhere, pipeflow with cells | Equal to the plain Guo dynamics to round-off (WP0, D12) |
 | V6 | Step change of `alpha` in a running flow, from 1e-3 up to `alpha_wall`, and pending nodes (conversion held back) up to `alpha_max` | No NaN; `|u|` decreases monotonically in the porous region; density stays within a stated bound of its mean |
-| V7 | Porous block across a block boundary, 1 and 2 ranks; checkpoint and restart | Identical fields; restart bit-identical |
-| V8 | Channel flow in which `phi` of a block of nodes is raised in steps past the threshold; the block straddles a block boundary and a periodic boundary; 1 and 2 ranks; checkpoint with pending nodes and with clot walls | Nodes convert at the first wall update after `alpha >= alpha_wall`, not before; the lattice has bounce-back dynamics on exactly the flagged nodes, in bulk and envelope of every block; populations identical on 1 and 2 ranks; density disturbance at conversion below a stated bound; restart bit-identical; every cache of rule 7 equals a rebuild from scratch; a later decrease of `phi` leaves the wall in place |
+| V7 | Porous block across a block boundary, 1 and 2 ranks; checkpoint and restart | Identical fields; restart continues to round-off (D12) |
+| V8 | Channel flow in which `phi` of a block of nodes is raised in steps past the threshold; the block straddles a block boundary and a periodic boundary; 1 and 2 ranks; checkpoint with pending nodes and with clot walls | Nodes convert at the first wall update after `alpha >= alpha_wall`, not before; the lattice has bounce-back dynamics on exactly the flagged nodes, in bulk and envelope of every block; populations identical on 1 and 2 ranks; density disturbance at conversion below a stated bound; restart continues to round-off, with the same walls; every cache of rule 7 equals a rebuild from scratch; a later decrease of `phi` leaves the wall in place |
 | V9 | V1, V2 and V6 repeated for `alpha` = 2, 10, 1e2, 1e3, 1e4 at `tau` = 1 and the production `tau` | The largest `alpha` for which all three pass is the validated bound of `alpha_wall` (D8); record the Darcy velocity error and the decay of the oscillating mode at each value |
 
 Scalars
@@ -1210,7 +1324,7 @@ Scalars
 | S4 | Wall kept at fixed `c` in shear flow (Leveque problem) | Local wall flux against the Leveque solution over the resolved range; report where the boundary layer is thinner than two nodes |
 | S5 | Closed box with walls, with and without flow, and a periodic box with cells | Total amount constant to round-off without flow; drift with flow reported and below a stated bound |
 | S6 | Any of the above on 1 and 2 ranks | Identical fields (fluid-only cases bit for bit) |
-| S7 | Checkpoint and restart, same and different rank count | Bit-identical on the same rank count |
+| S7 | Checkpoint and restart, same and different rank count | Round-off on the same rank count (D12; fluid-only cases exactly) |
 | S8 | `N_s` = 1, 2, 4 | Results converge; stability check fires when `CFL_max` is exceeded |
 | S9 | Two reservoirs at fixed `c` separated by a slab, no flow: slab of clot-wall nodes (factor 1 and 0.5), slab of geometry-wall nodes; then a fluid node that converts while it holds scalar | Steady flux `D_slab * delta_c / L` to 1 % through the clot wall; exactly zero through the geometry wall and with factor 0; the converting node keeps its amount and the total is unchanged by the conversion |
 
@@ -1223,7 +1337,7 @@ Reactions
 | R3 | Couette flow with known `gamma_dot`; shear window | Rule active only inside the window; `hemo::shearRate()` within 1 % of the analytic value in the bulk |
 | R4 | Channel flow, thrombin source upstream, `deposition` of fibrin; once with `phi_max` below and once above the solid fraction that reaches `alpha_wall` | Fibrin appears only where `c >= c_thr`; below the threshold the flow rate falls towards the Darcy value of V1/V2 for the final `phi`; above it the nodes become clot walls at a wall update, the rule keeps acting in them with shear rate 0, and the result is the same on 1 and 2 ranks |
 | R5 | Sink larger than the available amount; `phi` reaching `phi_max` | No negative values, clamps counted and logged |
-| R6 | 1 and 2 ranks; checkpoint and restart | Identical; bit-identical restart |
+| R6 | 1 and 2 ranks; checkpoint and restart | Identical; restart continues to round-off (D12) |
 
 Binding
 
@@ -1232,7 +1346,7 @@ Binding
 | B1 | One platelet in shear flow next to a wall binding site, shear inside the window; once with a permeability law that stays below `alpha_wall`, once with `impermeable` | It binds; its particles are gone on all blocks; deposited nodes equal the inner nodes; `phi` and the binding flags are set there. Below the threshold the nodes stay drag nodes with the expected `alpha`; with `impermeable` they are clot walls after the same step |
 | B2 | Same with the platelet straddling a block boundary, 1 and 2 ranks (and a periodic boundary) | Same solid-fraction field and counters as on 1 rank; no node written twice |
 | B3 | Second platelet arriving at the first deposit | Binds to deposited nodes |
-| B4 | Checkpoint during aggregation, restart | Bit-identical continuation |
+| B4 | Checkpoint during aggregation, restart | Continuation to round-off, same bound-cell count (D12) |
 | B5 | RBC passing a dense deposit with repulsion enabled | The RBC is not deleted; no vertex ends inside nodes with `phi >= phi_repulsion` beyond the repulsion cutoff |
 | B6 | An RBC resting on nodes whose `phi` is raised past the threshold, with and without `protectCells`; 1 and 2 ranks with the RBC across the block boundary | With the guard: occupied nodes stay pending and are counted, the RBC survives, and the nodes convert at the first wall update after it has left. Without: the RBC is deleted and the deletion is logged. Same result on 1 and 2 ranks |
 
@@ -1246,14 +1360,15 @@ Transient binding
 | T4 | As T3 above the critical shear, `gamma_t` varied | Speed decreases monotonically with `gamma_t`; the set of tethered vertices changes while the platelet moves and its orientation changes (rolling), which distinguishes it from rigid sliding; the stability check fires above the bound |
 | T5 | Arrest | With speed below `arrestSpeed` for `arrestTime` the platelet is deposited exactly as in B1, at the step the counter predicts; a platelet that stays faster, or that loses its tether, is not, and its counter returns to 0 |
 | T6 | Tethered platelet crossing a block boundary and a periodic boundary, 1 and 2 ranks | No jump in force or position at the crossing; same arrest step; trajectories agree within the tolerance that cell runs on different decompositions have without adhesion |
-| T7 | RBCs only, adhesion configured for a platelet type that is absent; then RBCs passing a tethered platelet | First run bit-identical to one without adhesion; in the second no RBC vertex receives adhesion force |
-| T8 | Checkpoint while tethered with a non-zero counter, restart | Bit-identical continuation; a checkpoint written before WP6 loads with counters 0 |
+| T7 | RBCs only, adhesion configured for a platelet type that is absent; then RBCs passing a tethered platelet | First run equal to one without adhesion to round-off (D12); in the second no RBC vertex receives adhesion force |
+| T8 | Checkpoint while tethered with a non-zero counter, restart | Continuation to round-off with the same counters (D12); a checkpoint written before WP6 loads with counters 0 |
 
 Regression and cost
 
-* A run with every new feature compiled in but disabled is bit-identical to the
-  run before this work (pipeflow, 1 and 2 ranks, checkpoint files compared with
-  `cmp` where the format is unchanged, otherwise particle data).
+* A run with every new feature compiled in but disabled equals the run before
+  this work to round-off (D12; pipeflow, 1 and 2 ranks, particle data of the
+  checkpoints compared with the tolerances of D12). Built with
+  `-ffp-contract=off`, WP0 showed them identical bit for bit.
 * `Output.DoesNotChangeTrajectory` extended to runs with the porous medium,
   scalars and reactions enabled.
 * Profiler numbers for: wider cell, new dynamics, scalar step per species,

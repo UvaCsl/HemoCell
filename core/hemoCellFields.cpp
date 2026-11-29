@@ -330,10 +330,32 @@ std::string particleLayout() {
   // No spaces: Palabos' XML reader reads strings up to the first space.
   layout << "record=" << sizeof(HemoCellParticle::serializeValues_t) << ",T=" << sizeof(T) << ",plint=" << sizeof(plint)
          << ",MATERIAL_INTEGRATION=" << HEMOCELL_MATERIAL_INTEGRATION;
-#ifdef SOLIDIFY_MECHANICS
-  layout << ",SOLIDIFY_MECHANICS";
-#endif
   return layout.str();
+}
+
+// Checkpoints of the former hemocell_solidify_mechanics variant mark their
+// particle layout with this suffix. The flag it stood for is now part of
+// every build, in what was padding before (zero in the records of the base
+// library), so their records are the same.
+const std::string formerSolidifySuffix = ",SOLIDIFY_MECHANICS";
+
+// Layout of the raw lattice cells (populations and external scalars) in the
+// lattice files of checkpoints.
+std::string latticeLayout(const std::string & descriptor, int q, int externalScalars, size_t sizeOfT) {
+  std::ostringstream layout;
+  layout << "descriptor=" << descriptor << ",q=" << q << ",externalScalars=" << externalScalars << ",T=" << sizeOfT;
+  return layout.str();
+}
+
+std::string latticeLayout() {
+  return latticeLayout(DESCRIPTOR<T>::name, DESCRIPTOR<T>::q, DESCRIPTOR<T>::ExternalField::numScalars, sizeof(T));
+}
+
+// Checkpoints written before the lattice layout was recorded all have
+// ForcedD3Q19Descriptor lattices (HemoCell 3.0 development versions and
+// earlier, with T = double).
+std::string legacyLatticeLayout() {
+  return latticeLayout("ForcedD3Q19", 19, 3, sizeof(double));
 }
 
 std::string trimmed(const std::string & text) {
@@ -366,6 +388,7 @@ void HemoCellFields::saveCheckPointDescription(XMLreader * xmlr, unsigned int it
   xmlw["Checkpoint"]["General"]["NumberOfCells"].set(number_of_cells);
   xmlw["Checkpoint"]["General"]["LastOutputIteration"].set(hemocell.getLastOutputIteration());
   // Build fingerprint, checked by load().
+  xmlw["Checkpoint"]["General"]["LatticeLayout"].set(latticeLayout());
   xmlw["Checkpoint"]["General"]["ParticleLayout"].set(particleLayout());
   xmlw["Checkpoint"]["General"]["CellTypes"].set(cellTypeList(*this));
   // For the record (compared at restart, with a warning only).
@@ -383,6 +406,23 @@ void HemoCellFields::saveCheckPointDescription(XMLreader * xmlr, unsigned int it
 }
 
 void HemoCellFields::checkCheckPointFingerprint(XMLreader & documentXML) {
+  // The lattice files hold raw cells: only a build with the same cell layout can read them.
+  std::string lattice;
+  bool recorded = true;
+  try {
+    documentXML["Checkpoint"]["General"]["LatticeLayout"].read(lattice);
+    lattice = trimmed(lattice);
+  } catch (plb::PlbIOException & e) {
+    lattice = legacyLatticeLayout();
+    recorded = false;
+  }
+  if (lattice != latticeLayout()) {
+    fatal("(Checkpoint) The checkpoint's lattice has the cell layout \"", lattice, "\"",
+          recorded ? "" : " (it records none; it was written before HemoCell recorded it)", ", this build has \"",
+          latticeLayout(),
+          "\"; its lattice files cannot be read by this build. Restart it with the version that wrote it.");
+  }
+
   std::string layout, types;
   T dx = 0, dt = 0;
   try {
@@ -392,6 +432,11 @@ void HemoCellFields::checkCheckPointFingerprint(XMLreader & documentXML) {
     documentXML["Checkpoint"]["General"]["dt"].read(dt);
     layout = trimmed(layout);
     types = trimmed(types);
+    if (layout.size() > formerSolidifySuffix.size() &&
+        layout.compare(layout.size() - formerSolidifySuffix.size(), formerSolidifySuffix.size(),
+                       formerSolidifySuffix) == 0) {
+      layout.erase(layout.size() - formerSolidifySuffix.size());
+    }
   } catch (plb::PlbIOException & e) {
     hlog << "(HemoCell) (CellFields) WARNING: the checkpoint has no build fingerprint (written by an older version); "
             "it cannot be checked that it matches this build and cell types."
