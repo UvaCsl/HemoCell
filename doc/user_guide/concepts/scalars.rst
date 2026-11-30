@@ -124,8 +124,9 @@ Add a ``<scalars>`` section to the configuration (see
 ``hemocell.setFluidOutputs({..., OUTPUT_SCALARS})`` writes one dataset
 ``Scalar_<name>`` per species into the fluid files; every output step logs the
 total amount and the range of each species. Checkpoints store the
-concentrations and check the species at a restart. ``cases/scalar_shear`` is
-an example.
+concentrations and check the species at a restart. ``cases/scalar_shear`` and
+:ref:`cases/thrombus_example <cases/thrombus_example:Thrombus formation on an injury patch>`
+are examples.
 
 Validation
 ----------

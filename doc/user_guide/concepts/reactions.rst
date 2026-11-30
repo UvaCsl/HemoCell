@@ -165,6 +165,10 @@ Every rank adds the same rules in the same order. A restart takes the rules
 of the XML from the checkpoint's configuration; the case adds its C++ rules
 again, after the same set-up as the original run.
 
+:ref:`cases/thrombus_example:Thrombus formation on an injury patch`
+(``cases/thrombus_example``) uses release, decay and deposition rules together
+with binding platelets and clot walls.
+
 Validation
 ----------
 

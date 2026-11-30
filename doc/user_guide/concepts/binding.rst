@@ -53,7 +53,9 @@ nodes and one reduction.
 fraction and ``<boundSolidFraction>1`` reproduce it: bound platelets become
 walls at the next wall update and bind further platelets. The cases
 ``cases/solidify_example``, ``cases/fc_solidified_stenosis`` and
-``cases/scalar_shear`` are set up this way.
+``cases/scalar_shear`` are set up this way. In :ref:`cases/thrombus_example:Thrombus formation on an injury patch`
+(``cases/thrombus_example``) the deposit is permeable and becomes clot walls
+only where fibrin forms.
 
 Settings
 --------

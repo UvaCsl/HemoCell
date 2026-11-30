@@ -20,6 +20,10 @@ Afterwards, we present to variations on a pipe flow condition using higher cell
 counts and how to use the ``pre-inlet`` boundary conditions. These examples can
 be excellent starting positions for typical simulations.
 
+:ref:`cases/thrombus_example:Thrombus formation on an injury patch` combines
+platelet binding, the porous medium, passive scalars and reaction rules in one
+small run, with illustrative parameters.
+
 .. toctree::
    :maxdepth: 1
 
@@ -30,4 +34,5 @@ be excellent starting positions for typical simulations.
    cases/pipeflow
    cases/pipeflow_with_preinlet.rst
    cases/capillary_flow.rst
+   cases/thrombus_example.rst
    cases/more_examples.rst

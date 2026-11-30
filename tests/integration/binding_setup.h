@@ -64,6 +64,8 @@ struct Options {
   /// Directory for the cell files (with a trailing /; empty: a new one): the
   /// cell type names, which a restart must repeat.
   std::string directory;
+  /// Sections added to the configuration, e.g. `<scalars>` and `<reactions>`.
+  std::string sections;
 };
 
 /// The channel configuration (tests/validation/porous/config_channel.xml) with the options applied.
@@ -83,6 +85,7 @@ inline std::string bindingConfig(const Options & options) {
       hemo_test::replaceOnce(xml, "<parameters>",
                              "<verbose><cellsDeletedInfo>1</cellsDeletedInfo></verbose><parameters>");
     }
+    if (!options.sections.empty()) { hemo_test::replaceOnce(xml, "</hemocell>", options.sections + "</hemocell>"); }
     if (options.blocks[0] > 0) {
       std::ostringstream blocks;
       blocks << "<domain><mABx>" << options.blocks[0] << "</mABx><mABy>" << options.blocks[1] << "</mABy><mABz>"

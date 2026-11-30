@@ -8,6 +8,21 @@ In this changelog, we consider the following classes of changes:
 
 3.0 (unreleased)
 ----------------
+* Thrombus example (work package 5 of `doc/plans/thrombus_porosity_scalars_plan.md`;
+  see `doc/user_guide/cases/thrombus_example.rst`)
+  * `cases/thrombus_example`: platelets binding to an injury patch in shear
+    flow, thrombin from the patch and from bound platelets, ADP released by
+    them, fibrin where thrombin is high at low shear, clot walls; parameters
+    illustrative, not calibrated (accelerated to show within 1.5 ms). Runs in
+    the driver smoke run.
+  * Tests `Thrombus.*`: every part of the thrombus model with cells at once;
+    output and statistics do not change the run, and a restart after the
+    first clot walls continues it to round-off.
+  * A restart restores the count of converted nodes
+    (`PorousMedium::convertedNodes()`, logged at every output) from the clot
+    walls of the checkpoint; it started from 0.
+  * The user guide lists the limitations of the thrombus model as a whole
+    (known limitations, "Thrombus model").
 * Reaction rules (work package 4 of `doc/plans/thrombus_porosity_scalars_plan.md`;
   see `doc/user_guide/concepts/reactions.rst`)
   * `hemo::ReactionSystem` (`helper/reactionRules.h`, `hemocell.reactions()`),

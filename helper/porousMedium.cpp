@@ -777,8 +777,10 @@ void PorousMedium::restore(plb::XMLreader & checkpointXML) {
   // The lattice must have walls exactly at the geometry walls of the case and
   // at the clot walls of the checkpoint (bulk nodes; envelopes follow them).
   plb::MultiBlockLattice3D<T, DESCRIPTOR> & lattice = *fields.hemocell.domain_lattice;
+  // Count the clot walls too: as they never revert, their number is the
+  // number of nodes converted since the start of the original run.
   const std::vector<plint> & blocks = clotWalls->getLocalInfo().getBlocks();
-  plint mismatches = 0;
+  plint mismatches = 0, clotWallNodes = 0;
   for (size_t i = 0; i < blocks.size(); i++) {
     const plb::BlockLattice3D<T, DESCRIPTOR> & block = lattice.getComponent(blocks[i]);
     const plb::ScalarField3D<int> & walls = clotWalls->getComponent(blocks[i]);
@@ -789,11 +791,14 @@ void PorousMedium::restore(plb::XMLreader & checkpointXML) {
         for (plint z = local.z0; z <= local.z1; z++) {
           const bool geometry = geometryWalls[i][(x * block.getNy() + y) * block.getNz() + z];
           if (block.get(x, y, z).getDynamics().isBoundary() != (geometry || walls.get(x, y, z))) { mismatches++; }
+          if (walls.get(x, y, z)) { clotWallNodes++; }
         }
       }
     }
   }
   plb::global::mpi().reduceAndBcast(mismatches, MPI_SUM);
+  plb::global::mpi().reduceAndBcast(clotWallNodes, MPI_SUM);
+  converted = convertedAtLastLog = clotWallNodes;
   if (mismatches) {
     fatal("(PorousMedium) After the restart ", mismatches,
           " lattice nodes are walls where neither the geometry of the case nor the checkpoint's clot walls have "

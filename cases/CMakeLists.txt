@@ -29,6 +29,7 @@ set(HEMOCELL_CASES
   "stl_preinlet"
   "stretchCell_interior_viscosity"
   "stretchMalaria"
+  "thrombus_example"
   "unbounded"
   "vasoconstriction_pipe"
 )

@@ -285,7 +285,7 @@ public:
   void updateWalls();
   /// Nodes at or above the wall resistance that the last updateWalls() left pending (all ranks).
   plint pendingNodes() const { return pending; }
-  /// Nodes converted into clot walls since the start (or the restart), all ranks.
+  /// Nodes converted into clot walls since the start, all ranks (after a restart: of the original run).
   plint convertedNodes() const { return converted; }
   /// Volume of @p component, sum of phi dx^3 over the bulk nodes that are not geometry walls [m^3]. Collective.
   T totalSolidVolume(int component);

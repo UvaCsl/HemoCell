@@ -96,7 +96,11 @@ Build details that matter:
 
 Binding of platelets (formerly solidification, `SOLIDIFY_MECHANICS`) is part
 of every library and switched on at run time; it needs a porous medium, into
-which bound cells deposit solid fraction. `hemocell_solidify_mechanics` is a
+which bound cells deposit solid fraction. The porous medium, the scalars and
+the reaction rules are part of every library as well, switched on by the
+`<porousMedium>`, `<scalars>` and `<reactions>` sections (a porous medium
+together with interior viscosity is a fatal error).
+`hemocell_solidify_mechanics` is a
 deprecated CMake alias of `hemocell` (it cannot be built as a `--target`).
 Select the appropriate library in the case's `target_link_libraries`, following
 `examples/cellCollision_interior_viscosity/CMakeLists.txt`. Feature definitions are public so clients
@@ -155,7 +159,7 @@ different one (fatal).
 | `helper/` | Arrays/geometry, mesh generation/metrics, cell/fluid/particle statistics, local shear rate (`shearRate.h`), voxelization, stretching, pre-inlets, load balancing, profiling and optional physics helpers |
 | `io/` | Initial positions, HDF5 fields, CSV summaries and output field extraction |
 | `examples/` | User-facing simulation drivers and their XML, position and geometry inputs |
-| `cases/` | Research cases, including experimental or incompletely validated features; validate before treating them as reference behavior |
+| `cases/` | Research cases, including experimental or incompletely validated features; validate before treating them as reference behavior. `cases/thrombus_example` uses every part of the thrombus model (illustrative parameters) |
 | `tests/` | GoogleTest runner, validation cases and performance-related inputs |
 | `tools/` | Standalone `packCells`, cell material templates/tester and position conversion tools |
 | `scripts/` | Postprocessing, analysis, cluster environments and batch templates (Python 3); `scripts/ci/` holds the driver smoke run |
@@ -340,7 +344,10 @@ Runs write `hdf5/<iteration>/`, XDMF `*.xmf` descriptors, `csv/`, logs and
 `checkpoint/` under the selected output directory. `writeOutput()` includes
 HDF5, XDMF and CSV; drivers can call
 `writeCellInfo_CSV` separately for a different CSV frequency. Checkpoints include
-lattice/particle `.dat` files and, written last, `checkpoint.xml`, with previous
+lattice/particle `.dat` files (with a porous medium also the solid fractions,
+clot walls and binding sites, `porous_*`, `clotWall`, `bindingSites`; with
+scalars the concentrations, `scalar_*`; the reaction rules have no state of
+their own) and, written last, `checkpoint.xml`, with previous
 copies renamed `.old`; the XML records a build fingerprint (particle layout,
 cell types, dx, dt) that a restart checks, and the configuration as read by
 `hemo::Config` (repeated elements such as `<component>` keep every occurrence;
@@ -419,7 +426,7 @@ timings. Run it deliberately with a matching rank count and configuration, e.g.
 The unit tests cover selected components (particle grid and repulsion, config
 reader, arrays, particle copies, logging, checkpoint restart, membrane forces
 of every model, determinism, periodic/block/pre-inlet transfer, porous medium,
-binding, scalars and reactions); passing them
+binding, scalars and reactions, and all of these together with cells); passing them
 is not sufficient verification for solver changes.
 
 `scripts/ci/smoke_drivers.py` (from the repository root, after building
@@ -451,7 +458,8 @@ Match verification to the change:
   its restore); new code that caches wall nodes must be rebuilt there.
 - Binding: `Binding.*` on 1 and 2 ranks (deposits compared between
   decompositions, restart, `protectCells` with cells) and the smoke run of
-  `cases/solidify_example`, `cases/fc_solidified_stenosis` and `cases/scalar_shear`.
+  `cases/solidify_example`, `cases/fc_solidified_stenosis`, `cases/scalar_shear`
+  and `cases/thrombus_example`.
   Binding decisions are made by the owner of a vertex and deposits written
   only into owned nodes; keep it so.
 - Scalar transport: `Scalars.*` and `ScalarValidation.*` (tests/validation/scalars)
@@ -465,6 +473,14 @@ Match verification to the change:
   node from that node's state only, so fluid-only runs agree bit for bit
   between decompositions and across restarts; keep it so. A new built-in rule
   gets a formula test in `tests/unit/test_reaction_rules.cpp`.
+- The thrombus model as a whole (porous medium, binding, scalars, reactions):
+  also `Thrombus.*` on 1 and 2 ranks (with cells: output does not change the
+  run, a restart after the first clot walls continues to round-off) and the
+  smoke run of `cases/thrombus_example`. For changes that should leave runs
+  without these sections unchanged, build `pipeflow` from the change and from
+  its base with `-DCMAKE_CXX_FLAGS=-ffp-contract=off` and compare the particle
+  checkpoints after a few thousand steps with `cmp` (identical for the thrombus
+  work, 1 and 2 ranks).
 - I/O: inspect representative datasets/CSV and exercise affected postprocessing.
   Performance changes: compare the same case/configuration, ranks and workload
   using `hemo::global.statistics`, and verify numerical behavior as well.

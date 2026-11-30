@@ -1,7 +1,7 @@
 # Development plan: porous thrombus, passive scalars and reaction rules
 
-Status: WP0 to WP4 implemented on branch `thrombus` (see "WP0 status" to
-"WP4 status" in section 5); WP5 and WP6 not started. Written against commit `3b81de5` (branch `refactor`).
+Status: WP0 to WP5 implemented on branch `thrombus` (see "WP0 status" to
+"WP5 status" in section 5); WP6 not started. Written against commit `3b81de5` (branch `refactor`).
 File and line references in sections 2 to 4 are to that commit.
 
 Revision 2: a node whose resistance reaches a threshold `alpha_wall` becomes a
@@ -1547,6 +1547,88 @@ profiler entry is `reactions` in `iterate`.
    verification matrix.
 5. Run the full matrix: unit and validation on 1 and 2 ranks, `sanitize` and
    `debug` presets for the unit tests, smoke run with `--slow`.
+
+**WP5 status (branch `thrombus`).**
+
+* Task 1: `cases/thrombus_example`, registered in `cases/CMakeLists.txt` and
+  the root `.gitignore`. `scripts/ci/smoke_drivers.py` finds every built
+  driver; the case needs no entry there (no prepared inputs, not slow) and
+  its checks (output, checkpoint, `csv/bound_cells.csv`) apply.
+  * Set-up: Couette flow at 1000 1/s (moving top wall) over a 64 x 24 x 24
+    channel at `tau` = 1, periodic in x and y. An injury patch of the bottom
+    wall (`<injury>`, read by the driver) holds the binding sites and a
+    thrombin wall flux. 16 platelets (packCells) lie within 4 um of the
+    wall; there are no red blood cells.
+  * Materials: deposits of solid fraction 0.6 of `platelet` (Kozeny-Carman,
+    resistance 11) bind further platelets. Fibrin follows the Davies law,
+    fibre radius 25 nm: resistance 1240 at its `phiMax` 0.4, so nodes that
+    hold platelets and fibrin reach `alpha_wall` (default 1000).
+  * Rules: thrombin and ADP released by bound platelets, both decaying;
+    fibrin deposited where thrombin is at least 10 nM and the shear rate at
+    most 200 1/s.
+  * Every value is labelled illustrative. Rates are accelerated so that the
+    stages show within 1.5 ms (40000 steps, 50 s on 4 cores).
+  * Shipped run: 3 platelets bind at once, 6 at the end; thrombin passes
+    the threshold within 0.15 ms. Fibrin forms under and inside the platelet
+    deposits, not on the bare patch (shear too high). The first clot walls
+    form at 0.68 ms and there are 63 at 1.5 ms, in the core of the
+    aggregate. The flow rate falls to 0.90 of the empty channel. No clamps.
+  * Profile (4 ranks): of 48 s, the fluid step takes 72 %, scalar transport
+    9 %, reactions 5 % (5 rules, one with a shear window; about 65 ns per
+    node and reaction step), binding up to 2.5 % and the wall updates 1.3 %.
+  * A restart at step 18000 (12 clot walls), on 4 and on 2 ranks, reaches
+    steps 20000 and 22000 with the original's logged values to every printed
+    digit: free and bound platelets, flow rate, totals and ranges of both
+    species, new clot walls.
+* Found and fixed: after a restart the count of converted nodes
+  (`PorousMedium::convertedNodes()`, the "nodes converted" of the log)
+  started from 0, although the bound-cell counters were restored. It is now
+  the number of clot walls of the checkpoint, since clot walls never revert.
+  `Thrombus.RestartContinuesToRoundOff` fails without the fix.
+* Task 2: `doc/user_guide/cases/thrombus_example.rst` (Tutorials): set-up,
+  stages and settings, the expected log, what to look at in ParaView, and how
+  to change the case. Also `cases/thrombus_example/README.md`.
+* Task 3: `known_limitations.rst`, section "Thrombus model": clot mechanics,
+  binding, time scales, scalars at cells and walls, clot geometry (with the
+  flow-rate jump of V4), collision model, and what it is not combined with.
+* Task 4: `AGENTS.md`: the sections and variants, the `cases/` row, the
+  checkpoint contents, and the verification bullets (`Thrombus.*`, the smoke
+  run, the regression comparison below).
+* Regression items of section 6:
+  * Every new feature compiled in but disabled equals the run before this
+    work. `pipeflow` built from `dev` (5142383, before WP0) and from WP4
+    (6f5fe4e), both with `-ffp-contract=off`, 2000 steps on 1 and on 2
+    ranks: the particle checkpoints are identical (`cmp`), and so are every
+    CSV file and every HDF5 dataset (fluid, RBC, PLT). The lattice
+    checkpoints differ in size by design (four external scalars per node).
+  * `Output.DoesNotChangeTrajectory` with the porous medium, scalars and
+    reactions: `Thrombus.OutputDoesNotChangeTheRun` (tests/integration/test_thrombus.cpp).
+    A channel with platelets, binding to a patch and to deposits, two species
+    with a wall flux from the binding sites, five rules, clot walls and wall
+    repulsion from walls and dense deposits. Output of every cell and fluid
+    field, statistics, CSV and logs every 7 of 100 steps leave particles,
+    populations, external scalars, solid fractions, clot walls, binding nodes,
+    concentrations and counters bit for bit unchanged, on 1 and 2 ranks.
+    `Thrombus.RestartContinuesToRoundOff` restarts that run at step 80 (22
+    clot walls) and continues to 100 (26): bound cells, clot walls, binding
+    nodes and the counters exactly; positions within 1e-12, solid fractions
+    and concentrations within 1e-8 of their largest values.
+  * Profiler numbers: see the profile above and the WP0 to WP4 statuses.
+* Task 5, the full matrix (GCC 13.3, 2026-11-30), all passing:
+  * release: `hemocell`, `hemocell_interior_viscosity`, `hemocell_test`,
+    `hemocell_examples` and `hemocell_cases` build without warnings in
+    library, test and new code (the older drivers keep their 25 warnings);
+    CTest `unit`, `validation`, `unit_mpi` and `validation_mpi` pass
+    (392 s).
+  * sanitize (AddressSanitizer and UBSan, `detect_leaks=0`,
+    `halt_on_error=1`) and debug (`PLB_DEBUG`): the unit tests
+    (`-*Validation*:Performance.*`) pass on 1 rank (128 tests) and on
+    2 ranks (130), with no sanitizer report.
+  * `scripts/ci/smoke_drivers.py --slow`: every driver passes (0 failed;
+    `examples/cube` and `cases/performance_testing` skipped by the script
+    as before), `cases/thrombus_example` among them.
+  * Not checked locally: the Clang build of the CI (no Clang on this
+    machine).
 
 ### WP6 Transient binding
 

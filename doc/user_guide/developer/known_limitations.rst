@@ -60,6 +60,53 @@ Reaction rules
    Research cases, some experimental or incompletely validated. Validate before
    treating them as reference behaviour.
 
+Thrombus model
+--------------
+
+What the combination of :ref:`binding`, the :ref:`porous medium
+<porous_medium>`, the :ref:`scalars <scalars>` and the :ref:`reaction rules
+<reactions>` does not represent, or represents only approximately
+(``cases/thrombus_example`` shows them together):
+
+Clot mechanics
+   Bound platelets are removed and their volume becomes porous material. The
+   clot does not deform, contract, detach or embolise, and does not carry
+   load.
+
+Binding
+   Immediate and permanent: no activation, no transient adhesion, and binding
+   does not depend on agonist concentrations (ADP, thrombin). A rule can make
+   material bind platelets only through ``<bindsPlatelets>``.
+
+Time scales
+   Clot growth takes seconds to minutes; a cell-resolved run covers
+   milliseconds. To see growth, a case must accelerate the biochemistry
+   (rates, fluxes), and its results then show mechanisms, not time courses.
+
+Scalars at cells and walls
+   The scalars pass through cell membranes. At reactive walls the
+   concentration boundary layer is usually thinner than ``dx`` (at
+   ``D`` = 5e-11 m\ :sup:`2`/s a species diffuses about 0.4 µm in 1.5 ms), so
+   the wall mass transfer depends on the grid.
+
+Clot geometry
+   The clot surface is a staircase of lattice nodes. Material less permeable
+   than ``nu dt / alpha_wall`` (``<wallResistance>``) carries no flow, and a
+   clot wall does not turn back into fluid. The flow rate jumps when a layer
+   of drag nodes converts: a slab just below ``alpha_wall`` acts like a wall
+   about 0.4 nodes (``tau`` = 1) or 1.0 node (``tau`` = 1.82) deeper than the
+   clot wall it becomes, which changes the flow rate of a 20-node gap by 11 %
+   or 26 % (V4 in ``tests/validation/porous``).
+
+Collision model
+   BGK with bounce-back walls: near walls and at the contrast between drag
+   nodes and walls the errors grow with ``tau`` (V2, V4; see *Wall position
+   depends on tau* below). Prefer ``tau`` near 1.
+
+Not combined with
+   Interior viscosity, load balancing, pre-inlets (the fields cover the
+   domain lattice only).
+
 Numerical and modelling notes
 -----------------------------
 

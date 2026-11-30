@@ -209,8 +209,9 @@ made by all ranks at the same point.
        ``iterate()`` calls it every ``wallUpdateEvery()`` iterations; call it
        only when the particle envelopes are synchronised. Collective.
    * - ``convertedNodes()``, ``pendingNodes()``, ``totalSolidVolume(i)``
-     - Converted nodes since the start, nodes the last update left pending
-       (all ranks), and the volume of a component [m\ :sup:`3`]
+     - Converted nodes since the start (after a restart: the clot walls of
+       the checkpoint and those converted since), nodes the last update left
+       pending (all ranks), and the volume of a component [m\ :sup:`3`]
        (collective).
    * - ``boundCells()``, ``depositedSolidVolume()``
      - Cells bound since the start per cell type (index ``ctype``) and the
