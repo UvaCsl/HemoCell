@@ -228,6 +228,22 @@ public:
    */
   void bindCells();
 
+  /// Transient binding: rebuild the anchor nodes of every local block from
+  /// the binding flags and walls of the porous medium (no-op without a
+  /// tethering cell type). Called with the other caches of the porous medium
+  /// (PorousMedium::rebuildCaches()). Not collective.
+  void rebuildAnchorNodes();
+  /// Transient binding: add the adhesion force to sv.force_repulsion
+  /// (HemoCellParticleField::applyAdhesionForce()). HemoCell::iterate() calls
+  /// it at wall-repulsion updates, after the repulsion and before the cap.
+  /// Not collective.
+  void applyAdhesionForce();
+  /// Transient binding: the owners mark their tethered vertices
+  /// (HemoCellParticleField::markTetheredVertices()); HemoCell::iterate()
+  /// calls it at binding steps before the particle envelopes are
+  /// synchronised. Not collective.
+  void markTetheredVertices();
+
   /// increment cell residence time
   void updateResidenceTime(unsigned int rtime);
 
@@ -251,6 +267,12 @@ public:
   /// Place the periodic images of cells that cross a periodic boundary at
   /// load, see HemoCell::setPlaceCellsAcrossPeriodicBoundaries().
   bool placeCellsAcrossPeriodicBoundaries = false;
+
+  /// A cell type binds in the mode `tethered` (set by HemoCell::enableSolidifyMechanics()).
+  bool tethering = false;
+  /// A tethering cell type restricts the shear rate of its anchors, which
+  /// are then evaluated at every adhesion update and binding step.
+  bool tetherShearWindow = false;
 
   /// Repulsion cutoff [lattice units], set by HemoCell::setRepulsion()
   T repulsionCutoff = 0.0;

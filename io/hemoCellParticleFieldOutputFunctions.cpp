@@ -44,6 +44,7 @@ void HemoCellParticleField::AddOutputMap() {
   outputFunctionMap[OUTPUT_VERTEX_ID] = &HemoCellParticleField::outputVertexId;
   outputFunctionMap[OUTPUT_FORCE_REPULSION] = &HemoCellParticleField::outputForceRepulsion;
   outputFunctionMap[OUTPUT_RES_TIME] = &HemoCellParticleField::outputResTime;
+  outputFunctionMap[OUTPUT_ARREST_COUNT] = &HemoCellParticleField::outputArrestCount;
 }
 
 void HemoCellParticleField::passthroughpass(int type, Box3D domain, vector<vector<T>> & output, pluint ctype,
@@ -212,6 +213,12 @@ void HemoCellParticleField::outputCellIds(vector<vector<plint>> & output, pluint
   getOutputCells(ctype, cellIds);
   const pluint nVertices = (*cellFields)[ctype]->numVertex;
   for (const plint cellId : cellIds) { output.insert(output.end(), nVertices, vector<plint>{cellId}); }
+}
+
+void HemoCellParticleField::outputArrestCount(Box3D domain, vector<vector<T>> & output, pluint ctype,
+                                              std::string & name) {
+  name = "Arrest Count";
+  outputPerVertex(*this, ctype, output, [](const HemoCellParticle & p) { return vector<T>{T(p.sv.arrestCount)}; });
 }
 
 void HemoCellParticleField::outputResTime(Box3D domain, vector<vector<T>> & output, pluint ctype, std::string & name) {

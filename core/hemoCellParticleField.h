@@ -135,6 +135,55 @@ public:
    */
   void depositBoundCells(PorousMedium & porous, std::vector<plint> & boundPerType, double & volume);
 
+  /**
+   * @brief Transient binding: rebuild anchorNodes, the nodes of this block
+   * (bulk and envelope, not beyond a non-periodic side of the domain) that
+   * are not walls and not binding nodes and have a binding node among their
+   * six face neighbours, sorted. Face neighbours outside the block are not
+   * seen, so anchors on the outermost envelope layer can be missing. Not
+   * collective.
+   * @param[in] flags the binding flags of this block (PorousMedium::bindingNodes())
+   * @param[in] bindingNodes the binding nodes of this block (PorousMedium::bindingNodeList())
+   */
+  void rebuildAnchorNodes(const plb::ScalarField3D<int> & flags, const std::vector<plb::Dot3D> & bindingNodes);
+  /**
+   * @brief Transient binding: add the adhesion force of the active anchor
+   * nodes to sv.force_repulsion of every particle of this block (envelope
+   * copies included) of a cell type in the binding mode `tethered`: the
+   * attraction of every anchor within the tether range (tetherAttraction(),
+   * summed in anchor order) and the friction -gamma_t w sv.v, w the largest
+   * tetherFrictionWeight() of these anchors. An anchor is active for a cell
+   * type when its shear rate (evaluated here) is in the type's tether
+   * window. Not collective.
+   */
+  void applyAdhesionForce();
+  /**
+   * @brief Transient binding: set sv.tethered of the particles of this
+   * block's bulk (owned) of tethering cell types: within the tether range of
+   * an anchor that is active for their type (shear rates evaluated here).
+   * Not collective; syncEnvelopes() then takes the marks to the copies.
+   */
+  void markTetheredVertices();
+  /**
+   * @brief Transient binding, the arrest step: for every cell of a tethering
+   * type complete in this block, count its tethered vertices (sv.tethered)
+   * and average sv.v over its vertices (in vertex-ID order, so every block
+   * holding the cell decides alike). The arrest counter of vertex 0 is
+   * increased if the cell is tethered (at least minTetheredVertices) and
+   * slow (|mean v| < arrestSpeed), else set to 0; at arrestSteps the cell
+   * binds (sv.solidify). Counter and flag are written to the vertices this
+   * block owns. Not collective; needs synchronised envelopes and marks
+   * (markTetheredVertices()).
+   * @param[in,out] tetheredPerType tethered cells per type, counted by the block that owns their vertex 0
+   * @return number of particles flagged to bind
+   */
+  plint arrestTetheredCells(std::vector<plint> & tetheredPerType);
+  /// Transient binding: the anchor nodes (block-local, sorted; rebuildAnchorNodes()).
+  std::vector<plb::Dot3D> anchorNodes;
+  /// Transient binding: the shear rate [1/s] of each anchor node at its last
+  /// evaluation (0 when no tethering type restricts the shear rate).
+  std::vector<T> anchorShearRates;
+
   void setlocalDomain(plb::Box3D & localDomain_);
 
   void computeGridPosition(hemo::Array<T, 3> const & position, plint & iX, plint & iY, plint & iZ) const;
@@ -186,6 +235,8 @@ public:
   void outputCellIds(std::vector<std::vector<plint>> & output, pluint ctype, std::string & name);
   void outputForceInnerLink(plb::Box3D, std::vector<std::vector<T>> &, pluint, std::string &);
   void outputResTime(plb::Box3D, std::vector<std::vector<T>> &, pluint, std::string &);
+  /// The arrest counter of transient binding (sv.arrestCount) per vertex ("Arrest Count", dimensionless).
+  void outputArrestCount(plb::Box3D, std::vector<std::vector<T>> &, pluint, std::string &);
 
 
   void AddOutputMap();
@@ -251,6 +302,10 @@ private:
   ParticleGrid particleGrid;
 
   std::vector<hemo::Array<T, 3> *> allocated_for_output;
+  /// Scratch of applyAdhesionForce(): the friction weight of each particle.
+  std::vector<T> frictionWeights;
+  /// Evaluate anchorShearRates if a tethering type restricts the shear rate.
+  void refreshAnchorShearRates();
 
 public:
   const std::vector<std::vector<unsigned int>> & get_particles_per_type();

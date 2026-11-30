@@ -240,11 +240,17 @@ public:
   const std::vector<plint> & boundCells() const { return bound; }
   /// Solid volume deposited by bound cells since the start [m^3].
   double depositedSolidVolume() const { return deposited; }
+  /// Transient binding: the tethered cells per type at the last binding step
+  /// (all ranks; set by HemoCellFields::bindCells(), not checkpointed).
+  void setTetheredCells(const std::vector<plint> & perType) { tethered = perType; }
+  /// Transient binding: the tethered cells per type at the last binding step (empty before the first).
+  const std::vector<plint> & tetheredCells() const { return tethered; }
   /**
    * @brief Append a line to csv/bound_cells.csv in the output directory
    * (iteration, time [s], bound cells per type, deposited volume and solid
-   * volume per component [m^3]); writes the header if the file is new.
-   * Collective (solid volumes); rank 0 writes.
+   * volume per component [m^3], and with transient binding the tethered
+   * cells of each tethering type at the last binding step); writes the
+   * header if the file is new. Collective (solid volumes); rank 0 writes.
    */
   void writeBoundCellsCSV(plint iteration);
 
@@ -354,6 +360,7 @@ private:
   std::vector<std::vector<char>> repulsive;
   T phiBinding, phiRepulsion;
   std::vector<plint> bound;
+  std::vector<plint> tethered;
   double deposited = 0;
   /// Per local block (order of getLocalInfo().getBlocks()), 1 for geometry walls; valid once geometryCaptured.
   std::vector<std::vector<char>> geometryWalls;

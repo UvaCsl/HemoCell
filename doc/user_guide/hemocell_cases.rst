@@ -23,6 +23,9 @@ be excellent starting positions for typical simulations.
 :ref:`cases/thrombus_example:Thrombus formation on an injury patch` combines
 platelet binding, the porous medium, passive scalars and reaction rules in one
 small run, with illustrative parameters.
+:ref:`cases/platelet_tethering:Tethered platelets in shear flow` shows
+transient binding: a platelet held by tethers slows down and binds, another
+moves on.
 
 .. toctree::
    :maxdepth: 1
@@ -35,4 +38,5 @@ small run, with illustrative parameters.
    cases/pipeflow_with_preinlet.rst
    cases/capillary_flow.rst
    cases/thrombus_example.rst
+   cases/platelet_tethering.rst
    cases/more_examples.rst

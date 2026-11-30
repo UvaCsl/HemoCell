@@ -101,17 +101,60 @@ public:
     T solidFraction = 1;
     /// Porous component (`<boundComponent>`, default "platelet") that receives the deposit.
     int component = -1;
+
+    /// `<Binding><mode>`: `direct` binds a cell as soon as a vertex meets the
+    /// criterion above; `tethered` first holds it near binding nodes with
+    /// tethers and binds it once it has been arrested (transient binding).
+    enum Mode { Direct, Tethered } mode = Direct;
+    /// Tethered mode: the largest attraction k_t per vertex and anchor
+    /// (`<tetherForce>`, pN) [lattice force units].
+    T tetherForce = 0;
+    /// Tethered mode: the tether range r_t (`<tetherRange>`, micrometre, at
+    /// most dx) [lattice spacings].
+    T tetherRange = 0;
+    /// Tethered mode: the friction coefficient gamma_t (`<tetherFriction>`,
+    /// pN s/micrometre) [lattice force per lattice velocity]; 0: no friction.
+    T tetherFriction = 0;
+    /// Tethered mode: anchors are active at shear rates in
+    /// [`<tetherShearMin>`, `<tetherShearMax>`] [1/s] (default 0 and infinite).
+    T tetherShearMin = 0, tetherShearMax = 0;
+    /// Tethered mode: a cell is tethered with at least this many vertices
+    /// within the range of an active anchor (`<minTetheredVertices>`, default 3).
+    plint minTetheredVertices = 3;
+    /// Tethered mode: a tethered cell is slow below this mean vertex speed
+    /// (`<arrestSpeed>`, m/s) [lattice velocity].
+    T arrestSpeed = 0;
+    /// Tethered mode: a cell tethered and slow for this long binds (`<arrestTime>`) [s].
+    T arrestTime = 0;
+    /// Tethered mode: the number of consecutive binding steps that make up
+    /// arrestTime (at least 1); set by HemoCell::sanityCheck(), which knows
+    /// the binding interval.
+    plint arrestSteps = 1;
   } binding;
+  /// Binding of this type is enabled and in the mode `tethered`.
+  bool tethers() const { return doSolidifyMechanics && binding.mode == Binding::Tethered; }
   /**
    * @brief Read the binding settings of `<MaterialModel>` of this type's XML
-   * file and convert them to lattice units: `<bindingDistance>` [micrometre]
-   * (or the former `<distanceThreshold>` [lattice units], with a deprecation
-   * warning), at most the lattice envelope width; optional `<shearThreshold>`
-   * (default 0) and `<shearMax>` (default infinite) [1/s]; optional
-   * `<boundSolidFraction>` (0, 1] (default 1) and `<boundComponent>`. Fatal
-   * error for missing or invalid values. Not collective.
+   * file and convert them to lattice units.
+   *
+   * `<Binding><mode>` selects `direct` (default, also without `<Binding>`)
+   * or `tethered`. Both read the optional `<boundSolidFraction>` (0, 1]
+   * (default 1) and `<boundComponent>`. The mode `direct` reads
+   * `<bindingDistance>` [micrometre] (or the former `<distanceThreshold>`
+   * [lattice units], with a deprecation warning), at most the lattice
+   * envelope width, and the optional `<shearThreshold>` (default 0) and
+   * `<shearMax>` (default infinite) [1/s]. The mode `tethered` reads, inside
+   * `<Binding>`, `<tetherForce>` [pN] >= 0, `<tetherRange>` [micrometre] in
+   * (0, dx], `<arrestSpeed>` [m/s] >= 0 and `<arrestTime>` [s] >= 0, and the
+   * optional `<tetherFriction>` [pN s/micrometre] >= 0 (default 0),
+   * `<tetherShearMin>`, `<tetherShearMax>` [1/s] (default 0 and infinite) and
+   * `<minTetheredVertices>` (default 3, at most the vertices of a cell).
+   * Fatal error for missing or invalid values and unknown elements of
+   * `<Binding>`. The lattice parameters must be set. Not collective.
    */
   void readBindingSettings(PorousMedium & porous);
+  /// The settings of the mode `tethered` in @p block (`<Binding>`), see readBindingSettings().
+  void readTetherSettings(XMLElement & block);
   bool doInteriorViscosity = false;
   T interiorViscosityTau = 1.0;
   plb::Dynamics<T, DESCRIPTOR> * innerViscosityDynamics = 0;

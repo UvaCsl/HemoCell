@@ -61,6 +61,8 @@ struct Options {
   /// Wall shear rate of the flow [1/s] (0: fluid at rest).
   T wallShearRate = 1000;
   std::vector<Placement> platelets, rbcs;
+  /// Register the platelet type even without platelets (its .pos file holds 0 cells).
+  bool plateletType = false;
   /// Directory for the cell files (with a trailing /; empty: a new one): the
   /// cell type names, which a restart must repeat.
   std::string directory;
@@ -161,7 +163,7 @@ inline BindingChannel setupBinding(hemo::HemoCell & hemocell, const Channel & ch
   porous_test::stepFluid(hemocell, 20);
 
   const std::string directory = options.directory.empty() ? cellDirectory() : options.directory;
-  if (!options.platelets.empty()) {
+  if (!options.platelets.empty() || options.plateletType) {
     setup.plt = directory + "PLT";
     writeCellFiles(setup.plt, plt_template, options.binding, options.platelets);
     hemocell.addCellType<hemo::PltSimpleModel>(setup.plt, hemo::ELLIPSOID_FROM_SPHERE);

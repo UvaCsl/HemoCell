@@ -3,6 +3,23 @@
 <MaterialModel>
     <comment>Parameters for the platelet constitutive model.</comment>
     <name>PLT</name>
+    <!-- Binding (used only for a type the case passes to enableSolidifyMechanics(); see the user guide,
+         "Platelet binding"). Illustrative values, not calibrated. Mode direct: binds at once near a
+         binding node.
+    <bindingDistance>0.75</bindingDistance>    [micrometre]
+    <shearThreshold>100</shearThreshold>       [1/s]
+    <boundSolidFraction>0.6</boundSolidFraction>
+         Mode tethered (transient binding): held by tethers, binds once arrested; needs wall repulsion.
+    <Binding>
+        <mode>tethered</mode>
+        <tetherForce>20</tetherForce>          [pN]
+        <tetherRange>0.25</tetherRange>        [micrometre], at most dx
+        <tetherFriction>0</tetherFriction>     [pN s/micrometre]
+        <minTetheredVertices>3</minTetheredVertices>
+        <arrestSpeed>5e-4</arrestSpeed>        [m/s]
+        <arrestTime>2e-4</arrestTime>          [s]
+    </Binding>
+    -->
     <aspectRatio>0.434782608696</aspectRatio> <!-- [0.4347826] -->
     <eta_m> 0.0 </eta_m> <!-- Additional viscosity (for cytoskeleton + membrane) acting between outer vertices around angle edges [0.002 Pa s] -->
     <kBend> 250 </kBend> <!-- Bending force modulus [250 in k_BT units, 4.142e-21 N m] -->

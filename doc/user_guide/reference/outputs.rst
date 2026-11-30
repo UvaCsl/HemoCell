@@ -99,7 +99,8 @@ Pass these to ``setOutputs(name, {...})``.
      - Inner-link force contribution (models with internal structure).
    * - ``OUTPUT_FORCE_REPULSION``
      - Repulsion force contribution (requires repulsion enabled), as computed
-       at the last repulsion update.
+       at the last repulsion update. With transient binding it includes the
+       adhesion (attraction and friction) of tethering cell types.
    * - ``OUTPUT_INNER_LINKS``
      - The inner-edge connectivity of the cell.
    * - ``OUTPUT_CELL_ID``
@@ -110,6 +111,11 @@ Pass these to ``setOutputs(name, {...})``.
      - The id of each vertex.
    * - ``OUTPUT_RES_TIME``
      - Residence time of the cell in the domain.
+   * - ``OUTPUT_ARREST_COUNT``
+     - Transient binding: the arrest counter of the cell, the consecutive
+       binding steps at which it was tethered and slow (dimensionless, the
+       same for every vertex of a cell; 0 for cell types that do not tether).
+       Dataset ``Arrest Count``. See :ref:`concepts/binding:Transient binding`.
 
 .. note::
 
@@ -179,7 +185,8 @@ With binding enabled, ``writeOutput()`` also appends a line to
 ``csv/bound_cells.csv``: ``iteration``, ``time`` [s], ``bound_<type>`` (cells
 of each type bound since the start), ``deposited_volume`` [m\ :sup:`3`] and
 ``volume_<component>`` (solid volume of each porous component,
-[m\ :sup:`3`]).
+[m\ :sup:`3`]), and with transient binding ``tethered_<type>`` for each
+tethering cell type (cells tethered at the last binding step).
 
 .. tip::
 

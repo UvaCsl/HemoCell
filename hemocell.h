@@ -202,8 +202,13 @@ public:
    * near a binding node, at a shear rate in its window, is removed and its
    * volume deposited as solid fraction of a porous component (see
    * HemoCellField::readBindingSettings() for the settings of its XML file).
+   * In the binding mode `tethered` (`<Binding><mode>`), the cell is first
+   * held by tethers to the anchor nodes next to binding nodes and binds once
+   * it has been tethered and slow for the arrest time; this needs wall
+   * repulsion (enableBoundaryParticles()), whose updates apply the adhesion.
    * Needs a porous medium and `<parameters><enableSolidifyMechanics>1`; the
    * binding step runs every setSolidifyTimeScaleSeperation() iterations.
+   * Not collective.
    */
   void enableSolidifyMechanics(std::string name);
 
@@ -417,6 +422,10 @@ private:
 
   /// To be run right before the first iteration, all checking should move here
   void sanityCheck();
+  /// Part of sanityCheck() for transient binding: wall repulsion, the
+  /// fluid envelope, the arrest steps (set here) and the friction bound of
+  /// every tethering cell type; logs their settings. Fatal on a violation.
+  void checkTethering();
   /// Checked in iteration, do sanity check when not yet done
   bool sanityCheckDone = false;
 };

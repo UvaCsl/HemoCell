@@ -147,7 +147,7 @@ different one (fatal).
 | `core/hemoCellFields.*` | All cell types, shared multi-block particle field, communication orchestration and checkpoint save/load |
 | `core/hemoCellField.*` | One cell type: material configuration, reference mesh, mechanical model, output selection and update interval |
 | `core/hemoCellParticle.h` | Surface vertex state, serialized values, force pointers and particle integration |
-| `core/hemoCellParticleField.*` | Atomic-block particles, spatial/cell lookup structures, force evaluation, repulsion, binding (flagging, deposit) and local coupling |
+| `core/hemoCellParticleField.*`, `core/tetherLaw.h` | Atomic-block particles, spatial/cell lookup structures, force evaluation, repulsion, binding (flagging, deposit; transient binding: anchor nodes, adhesion, tether marks, arrest) and local coupling |
 | `core/hemoCellParticleDataTransfer.*` | Particle serialization, MPI/local transfers and periodic position/cell-ID offsets |
 | `core/hemoCellFunctional.*`, `core/immersedBoundaryMethod.h` | Palabos processing functionals and IBM interpolation kernels |
 | `core/porousDynamics.*`, `config/hemoDescriptors.h` | Fluid descriptor, Guo-Darcy (porous) dynamics and the fluid-dynamics factory |
@@ -159,7 +159,7 @@ different one (fatal).
 | `helper/` | Arrays/geometry, mesh generation/metrics, cell/fluid/particle statistics, local shear rate (`shearRate.h`), voxelization, stretching, pre-inlets, load balancing, profiling and optional physics helpers |
 | `io/` | Initial positions, HDF5 fields, CSV summaries and output field extraction |
 | `examples/` | User-facing simulation drivers and their XML, position and geometry inputs |
-| `cases/` | Research cases, including experimental or incompletely validated features; validate before treating them as reference behavior. `cases/thrombus_example` uses every part of the thrombus model (illustrative parameters) |
+| `cases/` | Research cases, including experimental or incompletely validated features; validate before treating them as reference behavior. `cases/thrombus_example` uses every part of the thrombus model, `cases/platelet_tethering` transient binding (illustrative parameters) |
 | `tests/` | GoogleTest runner, validation cases and performance-related inputs |
 | `tools/` | Standalone `packCells`, cell material templates/tester and position conversion tools |
 | `scripts/` | Postprocessing, analysis, cluster environments and batch templates (Python 3); `scripts/ci/` holds the driver smoke run |
@@ -207,13 +207,17 @@ Typical initialization order (see `examples/pipeflow/pipeflow.cpp`):
    fresh positions. Enable interactions before stepping.
 5. Run `iterate()` with case-specific forcing and output/checkpoint intervals.
 
-`iterate()` spreads particle forces, advances the fluid, transports the
+`iterate()` computes the repulsion (and the adhesion of transient binding,
+with the wall repulsion, capped together), spreads particle forces, advances the fluid, transports the
 passive scalars (with `<scalars>`, every `stepEvery()` iterations, with the
 velocity of that fluid step), applies the reaction rules (with `<reactions>`,
 every reaction `stepEvery()` iterations; they change concentrations and solid
 fractions, never lattice dynamics), interpolates velocity
-and synchronizes particles at the configured interval, binds cells near
-binding nodes into the porous medium (with `<enableSolidifyMechanics>`),
+and synchronizes particles at the configured interval (at binding steps with
+transient binding the owners mark their tethered vertices before the
+synchronisation), binds cells near
+binding nodes into the porous medium (with `<enableSolidifyMechanics>`;
+in the binding mode `tethered` once arrested),
 converts dense porous nodes into clot walls (with a porous medium, both at
 synchronised iterations),
 advances particles, updates constitutive forces and optional physics, cleans
@@ -285,8 +289,10 @@ Configuration conventions:
   particle pointer across container mutation or synchronization.
 - `serializeValues_t` is transferred as raw bytes. Changing member types,
   ordering, precision or feature macros affects MPI transfer and potentially
-  checkpoint compatibility. New flags go into its padding;
-  `tests/unit/test_particle_record.cpp` checks that its size is unchanged. Review send/receive, local/periodic/pre-inlet paths
+  checkpoint compatibility. New flags go into its padding (the binding flag,
+  the arrest counter and the tethered mark of transient binding are there);
+  `tests/unit/test_particle_record.cpp` checks that its size is unchanged.
+  Checkpoints this version can load have zeroed padding. Review send/receive, local/periodic/pre-inlet paths
   and save/load together; do not serialize owning pointers or dynamic containers
   by copying their object bytes.
 - Distinguish absolute coordinates from atomic-block-local coordinates and real
@@ -426,7 +432,7 @@ timings. Run it deliberately with a matching rank count and configuration, e.g.
 The unit tests cover selected components (particle grid and repulsion, config
 reader, arrays, particle copies, logging, checkpoint restart, membrane forces
 of every model, determinism, periodic/block/pre-inlet transfer, porous medium,
-binding, scalars and reactions, and all of these together with cells); passing them
+binding and transient binding, scalars and reactions, and all of these together with cells); passing them
 is not sufficient verification for solver changes.
 
 `scripts/ci/smoke_drivers.py` (from the repository root, after building
@@ -462,6 +468,16 @@ Match verification to the change:
   and `cases/thrombus_example`.
   Binding decisions are made by the owner of a vertex and deposits written
   only into owned nodes; keep it so.
+- Transient binding (mode `tethered`): `TetherLaw.*`, `Tethering.*` and
+  `TetheringValidation.*` (tests/validation/tethering) on 1 and 2 ranks, and
+  the smoke run of `cases/platelet_tethering`. Anchors are rebuilt with the
+  other caches of the porous medium (`PorousMedium::rebuildCaches()`). Tether
+  marks are set by the owner of a vertex before the synchronisation of a
+  binding step, and every block that holds a complete cell takes the same
+  arrest decision from them; keep it so. Cell paths on decompositions split
+  across a cell differ by what the wall repulsion alone causes there
+  (`known_limitations.rst`, Repulsion), which `Tethering.SameRunOnEveryDecomposition`
+  measures.
 - Scalar transport: `Scalars.*` and `ScalarValidation.*` (tests/validation/scalars)
   on 1 and 2 ranks; the validations prescribe the velocity on a frozen
   lattice (`prescribeVelocity()` in `tests/integration/scalar_setup.h`) and

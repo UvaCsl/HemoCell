@@ -8,6 +8,33 @@ In this changelog, we consider the following classes of changes:
 
 3.0 (unreleased)
 ----------------
+* Transient binding (work package 6 of `doc/plans/thrombus_porosity_scalars_plan.md`;
+  see `doc/user_guide/concepts/binding.rst`, "Transient binding")
+  * Binding mode `tethered` per cell type (`<Binding><mode>` in the cell XML;
+    `direct`, the binding so far, stays the default): vertices are attracted
+    to the anchor nodes next to binding nodes (`<tetherForce>` within
+    `<tetherRange>`), optionally with a friction (`<tetherFriction>`), in
+    anchors whose shear rate lies in a window; a cell tethered with at least
+    `<minTetheredVertices>` vertices and slower than `<arrestSpeed>` for
+    `<arrestTime>` binds and deposits as before. The adhesion is added to the
+    repulsion force at the wall-repulsion updates and capped with it; it
+    needs wall repulsion. Fatal errors for invalid settings, unknown
+    elements of `<Binding>`, a friction above its stability bound and arrest
+    times beyond the counter.
+  * The particle record carries an arrest counter and a tethered mark in its
+    padding (same size; older checkpoints read as 0).
+  * `OUTPUT_ARREST_COUNT` (cell output "Arrest Count"); `csv/bound_cells.csv`
+    and the log list the tethered cells of each tethering type.
+  * `cases/platelet_tethering`: a platelet held over a binding stripe slows
+    down and binds, one over the bare wall moves on (illustrative settings);
+    runs in the driver smoke run. The platelet template
+    (`tools/cell_templates/PLT_template.xml`) shows both binding modes.
+  * Tests `TetherLaw.*`, `Tethering.*` (anchors, forces, arrest, release,
+    decompositions, restart with the counters, only tethering types) and
+    `TetheringValidation.*` (pinned and moving platelets, friction).
+  * Known limitations: the friction is weak within its stability bound; the
+    tether window sees the shear the held cell drives; wall repulsion depends
+    slightly on the block decomposition (found with these tests, not changed).
 * Thrombus example (work package 5 of `doc/plans/thrombus_porosity_scalars_plan.md`;
   see `doc/user_guide/cases/thrombus_example.rst`)
   * `cases/thrombus_example`: platelets binding to an injury patch in shear

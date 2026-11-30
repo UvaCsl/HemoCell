@@ -62,6 +62,7 @@ rules.ninja
 /cases/stretchCell_interior_viscosity/stretchCell_interior_viscosity
 /cases/stretchMalaria/stretchMalaria
 /cases/thrombus_example/thrombus_example
+/cases/platelet_tethering/platelet_tethering
 /cases/unbounded/unbounded
 /cases/vasoconstriction_pipe/vasoconstriction_pipe
 # packCells binary and generated positions: see tools/packCells/.gitignore.

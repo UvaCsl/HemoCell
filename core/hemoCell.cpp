@@ -26,6 +26,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdio.h>
 #include <unistd.h>
 #include <limits.h>
+#include <cstdint>
 #include <limits>
 #include <mpi.h>
 
@@ -434,11 +435,16 @@ void HemoCell::iterate() {
   // ### 1 ### Particle Force to Fluid
   const bool repulsionStep = repulsionEnabled && iter % cellfields->repulsionTimescale == 0;
   const bool boundaryRepulsionStep = boundaryRepulsionEnabled && iter % cellfields->boundaryRepulsionTimescale == 0;
+  // Transient binding (binding mode tethered) runs with the binding steps.
+  const bool tethering = global.enableSolidifyMechanics && cellfields->tethering;
+  const bool bindingStep = global.enableSolidifyMechanics && iter % cellfields->solidifyTimescale == 0;
   if (repulsionStep) { cellfields->applyRepulsionForce(); }
   if (boundaryRepulsionStep) {
     // Particle-particle repulsion resets force_repulsion; without it the wall
     // contribution must reset it itself, or it would accumulate every update.
     cellfields->applyBoundaryRepulsionForce(!repulsionEnabled);
+    // The adhesion of tethered cells is added to the repulsion and capped with it.
+    if (tethering) { cellfields->applyAdhesionForce(); }
   }
   // The repulsion force grows without bound as two points approach; cap it
   // (once per update) like the membrane force in spreadParticleForce().
@@ -467,13 +473,16 @@ void HemoCell::iterate() {
   if (iter % cellfields->particleVelocityUpdateTimescale == 0) {
     // #### 3 #### IBM interpolation
     cellfields->interpolateFluidVelocity();
+    // Transient binding: the owners mark their tethered vertices, which the
+    // synchronisation takes to the copies for the arrest step of bindCells().
+    if (bindingStep && tethering) { cellfields->markTetheredVertices(); }
     // ### 4 ### sync the particles
     cellfields->syncEnvelopes();
   }
 
   // Binding: cells near binding nodes become solid fraction of the porous
   // medium (at steps with synchronised particle envelopes, see sanityCheck()).
-  if (global.enableSolidifyMechanics && !(iter % cellfields->solidifyTimescale)) {
+  if (bindingStep) {
     global.statistics.getCurrent()["bindCells"].start();
     cellfields->bindCells();
     global.statistics.getCurrent().stop();
@@ -560,6 +569,13 @@ void HemoCell::enableSolidifyMechanics(string name) {
   HemoCellField * field = (*cellfields)[name];
   field->readBindingSettings(*cellfields->porousMedium);
   field->doSolidifyMechanics = true;
+  if (field->tethers()) {
+    cellfields->tethering = true;
+    if (field->binding.tetherShearMin > 0 || field->binding.tetherShearMax < std::numeric_limits<T>::infinity()) {
+      cellfields->tetherShearWindow = true;
+    }
+    cellfields->rebuildAnchorNodes();
+  }
 }
 
 void HemoCell::setSolidifyTimeScaleSeperation(unsigned int separation) {
@@ -774,6 +790,67 @@ void HemoCell::doRestructure(bool checkpoint_avail) {
   loadBalancer->restructureBlocks(checkpoint_avail);
 }
 
+void HemoCell::checkTethering() {
+  if (!boundaryRepulsionEnabled) {
+    fatal("Transient binding (binding mode tethered) needs wall repulsion (enableBoundaryParticles()): it keeps "
+          "tethered vertices out of the wall nodes, and the adhesion force is applied at its updates.");
+  }
+  const plint envelope = domain_lattice->getMultiBlockManagement().getEnvelopeWidth();
+  if (envelope < 2) {
+    fatal("Transient binding (binding mode tethered) needs a fluid envelope of at least 2 (<domain><fluidEnvelope>), "
+          "so that a block finds the anchor nodes next to its bulk; it is ",
+          envelope, ".");
+  }
+  const plint updates = plint(cellfields->boundaryRepulsionTimescale);
+  const plint bindingEvery = plint(cellfields->solidifyTimescale);
+  for (unsigned int t = 0; t < cellfields->size(); t++) {
+    HemoCellField & type = *(*cellfields)[t];
+    if (!type.tethers()) { continue; }
+    HemoCellField::Binding & b = type.binding;
+    // A count of binding steps; the counter in the particle record is 16 bits wide.
+    const T steps = b.arrestTime / (T(bindingEvery) * param::dt);
+    if (steps > T(UINT16_MAX)) {
+      fatal("(Binding) ", type.name, ": <arrestTime> (", b.arrestTime, " s) is ", steps, " binding steps; at most ",
+            UINT16_MAX, " are counted. Bind less often or shorten it.");
+    }
+    b.arrestSteps = std::max(plint(1), plint(std::ceil(steps - 1e-9)));
+    // The friction uses the vertex velocity of the last update and is held
+    // for the adhesion update interval: explicit, stable while the fluid at
+    // a node is not slowed by more than half its velocity per interval. With
+    // n_v tethered vertices per node, estimated from the mean edge length l
+    // of the mesh (vertex density 2 / (sqrt(3) l^2) of a regular triangle
+    // mesh, at least one per node).
+    const T edge = type.mechanics->cellConstants.edge_mean_eq;
+    const T perNode = std::max(T(1), T(2) / (std::sqrt(T(3)) * edge * edge));
+    const T bound = b.tetherFriction * T(updates) * perNode;
+    const T gammaSI = b.tetherFriction * param::dm / param::dt * 1e6; // pN s/um
+    if (bound > 0.5) {
+      fatal("(Binding) ", type.name, ": <tetherFriction> (", gammaSI, " pN s/um, ", b.tetherFriction,
+            " in lattice units) is unstable with the adhesion update interval ", updates, " and ", perNode,
+            " vertices per node: gamma * interval * vertices = ", bound,
+            " must be at most 0.5, i.e. <tetherFriction> at most ", gammaSI * 0.5 / bound, " pN s/um.");
+    }
+    const T forcePN = b.tetherForce * param::df * 1e12;
+    const T rangeUm = b.tetherRange * param::dx * 1e6;
+    hlog << "(Binding) " << type.name << ": tethers with k_t = " << forcePN << " pN (" << b.tetherForce
+         << " lattice force units) within r_t = " << rangeUm << " um (" << b.tetherRange
+         << " lattice spacings) of active anchor nodes; well depth 2/3 k_t r_t = "
+         << T(2) / 3 * forcePN * 1e-12 * rangeUm * 1e-6 / param::kBT_p << " kBT. Friction gamma_t = " << gammaSI
+         << " pN s/um (" << b.tetherFriction << " in lattice units; stability: " << bound << " of 0.5 with " << perNode
+         << " vertices per node and the adhesion update interval " << updates
+         << "). Anchors active at shear rates from " << b.tetherShearMin << " to " << b.tetherShearMax
+         << " 1/s. Tethered with at least " << b.minTetheredVertices << " vertices; binds after " << b.arrestSteps
+         << " binding steps (" << T(b.arrestSteps * bindingEvery) * param::dt << " s) tethered and slower than "
+         << b.arrestSpeed * param::dx / param::dt << " m/s." << endl;
+#ifdef FORCE_LIMIT
+    if (b.tetherForce > 0.5 * param::f_limit) {
+      hlog << "(Binding) WARNING: " << type.name << ": k_t (" << forcePN
+           << " pN) exceeds half of FORCE_LIMIT, which caps repulsion and adhesion together per vertex." << endl;
+    }
+#endif
+  }
+}
+
 void HemoCell::sanityCheck() {
   hlog << "(HemoCell) (SanityCheck) Performing Sanity check on simulation parameters and setup" << endl;
   //Lattice sanity
@@ -878,6 +955,7 @@ void HemoCell::sanityCheck() {
       }
     }
   }
+  if (global.enableSolidifyMechanics && cellfields->tethering) { checkTethering(); }
   if (cellfields->porousMedium && !boundaryRepulsionEnabled && cellfields->size() > 0) {
     hlog << "(HemoCell) (SanityCheck) WARNING: a porous medium without wall repulsion "
             "(enableBoundaryParticles()): cells are not kept out of dense porous nodes and clot walls, and a cell "

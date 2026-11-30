@@ -155,9 +155,11 @@ Optional physics
        both are enabled).
    * - ``enableSolidifyMechanics(name)``
      - Let the cells of a type bind (:ref:`binding`): reads the binding
-       settings of its material file. Needs a porous medium and
-       ``<parameters><enableSolidifyMechanics>1``; part of every library
-       build.
+       settings of its material file, including the binding mode
+       (``<Binding><mode>``; ``tethered`` needs wall repulsion and a fluid
+       envelope of at least 2, see :ref:`concepts/binding:Transient binding`).
+       Needs a porous medium and ``<parameters><enableSolidifyMechanics>1``;
+       part of every library build.
    * - ``setSolidifyTimeScaleSeperation(n)``
      - Run the binding step every ``n`` iterations: a multiple of the particle
        velocity update interval, which is the default.
@@ -216,6 +218,10 @@ made by all ranks at the same point.
    * - ``boundCells()``, ``depositedSolidVolume()``
      - Cells bound since the start per cell type (index ``ctype``) and the
        solid volume they deposited [m\ :sup:`3`] (all ranks).
+   * - ``tetheredCells()``
+     - Transient binding: cells tethered at the last binding step per cell
+       type (index ``ctype``; all ranks; empty before the first binding
+       step, 0 again after a restart until the next one).
    * - ``bindingNodes()``, ``addWallBindingSites(box)``
      - The binding-node flags (1 or 0, same layout as the solid fractions),
        and marking wall binding sites (collective; what

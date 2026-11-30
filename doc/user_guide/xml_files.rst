@@ -208,12 +208,22 @@ example: The red blood cell material model will ignore inner edges.
   * Binding (cell types for which the case calls ``enableSolidifyMechanics()``,
     see :ref:`binding`):
 
+    * **Binding** optional block; its **mode** selects ``direct`` (default:
+      binds at once by the criterion below) or ``tethered`` (transient
+      binding, :ref:`concepts/binding:Transient binding`). In the mode
+      ``tethered`` it holds **tetherForce** [pN] >= 0 and **tetherRange**
+      [micrometre] in (0, dx], the optional **tetherFriction** [pN s/µm]
+      (default 0), **tetherShearMin** and **tetherShearMax** [1/s] (defaults
+      0 and unbounded) and **minTetheredVertices** (default 3), and
+      **arrestSpeed** [m/s] and **arrestTime** [s]. Unknown elements are
+      fatal; the other settings are used only in the mode ``tethered``.
     * **bindingDistance** distance from a binding node within which a vertex
-      binds, in **micrometre**; required, at most the fluid envelope (1 µm at
-      ``dx`` = 0.5 µm). The former **distanceThreshold** (lattice units) is
-      read with a warning; **solidifyThreshold** is not used.
+      binds, in **micrometre**; required in the mode ``direct``, at most the
+      fluid envelope (1 µm at ``dx`` = 0.5 µm). The former
+      **distanceThreshold** (lattice units) is read with a warning;
+      **solidifyThreshold** is not used.
     * **shearThreshold**, **shearMax** local shear rates [1/s] between which
-      a vertex binds (defaults 0 and unbounded)
+      a vertex binds in the mode ``direct`` (defaults 0 and unbounded)
     * **boundSolidFraction** solid fraction deposited in each node the bound
       cell covers (default 1)
     * **boundComponent** the porous component that receives it (default

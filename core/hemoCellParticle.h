@@ -63,6 +63,16 @@ public:
     /// Set when the cell is to bind (solidify); fits into padding, so the
     /// record has the same size as without it.
     bool solidify;
+
+    /// Transient binding (binding mode `tethered`): consecutive binding
+    /// steps in which the cell was tethered and slow, the same on every
+    /// vertex of a cell (saturates at UINT16_MAX). In padding, like
+    /// `tethered`; checkpoints written before them hold 0 there.
+    uint16_t arrestCount;
+    /// Transient binding: the vertex was within the tether range of an
+    /// active anchor node at the last binding step, as decided by the block
+    /// that owns it (HemoCellParticleField::markTetheredVertices()).
+    bool tethered;
   };
 
   serializeValues_t sv;
@@ -145,6 +155,8 @@ public:
     sv.vPrevious = {0., 0., 0.};
 #endif
     sv.solidify = false;
+    sv.arrestCount = 0;
+    sv.tethered = false;
     force_total = {0., 0., 0.};
 #ifdef INTERIOR_VISCOSITY
     normalDirection = {0., 0., 0.};

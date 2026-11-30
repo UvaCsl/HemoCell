@@ -30,6 +30,7 @@ set(HEMOCELL_CASES
   "stretchCell_interior_viscosity"
   "stretchMalaria"
   "thrombus_example"
+  "platelet_tethering"
   "unbounded"
   "vasoconstriction_pipe"
 )

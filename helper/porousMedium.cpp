@@ -549,12 +549,18 @@ void PorousMedium::writeBoundCellsCSV(plint iteration) {
     for (unsigned int t = 0; t < fields.size(); t++) { out << ",bound_" << fields[t]->getIdentifier(); }
     out << ",deposited_volume";
     for (const Component & c : components) { out << ",volume_" << c.name; }
+    for (unsigned int t = 0; t < fields.size(); t++) {
+      if (fields[t]->tethers()) { out << ",tethered_" << fields[t]->getIdentifier(); }
+    }
     out << "\n";
   }
   out << iteration << "," << iteration * param::dt;
   for (unsigned int t = 0; t < fields.size(); t++) { out << "," << (t < bound.size() ? bound[t] : 0); }
   out << "," << deposited;
   for (T v : volumes) { out << "," << v; }
+  for (unsigned int t = 0; t < fields.size(); t++) {
+    if (fields[t]->tethers()) { out << "," << (t < tethered.size() ? tethered[t] : 0); }
+  }
   out << "\n";
 }
 
@@ -598,7 +604,9 @@ std::vector<bool> PorousMedium::applyClotWalls() {
 }
 
 void PorousMedium::rebuildCaches(const std::vector<bool> & changed) {
-  // The wall-repulsion node list is the only cache of wall nodes HemoCell
+  // The anchor nodes of transient binding follow the binding nodes and the walls.
+  fields.rebuildAnchorNodes();
+  // The wall-repulsion node list is the other cache of wall nodes HemoCell
   // keeps (IBM kernels, particle deletion and output test isBoundary()).
   if (!fields.hemocell.boundaryRepulsionEnabled) { return; }
   const std::vector<plint> & blocks = clotWalls->getLocalInfo().getBlocks();
@@ -813,6 +821,15 @@ void PorousMedium::logStatus() {
        << converted - convertedAtLastLog << " since the last output; " << pending
        << " nodes pending (at the wall resistance, holding a cell vertex). Bound cells: " << boundCellsRecord()
        << ", deposited " << deposited << " m^3." << std::endl;
+  if (fields.tethering) {
+    std::ostringstream record;
+    for (unsigned int t = 0; t < fields.size(); t++) {
+      if (!fields[t]->tethers()) { continue; }
+      record << (record.str().empty() ? "" : ",") << fields[t]->getIdentifier() << ":"
+             << (t < tethered.size() ? tethered[t] : 0);
+    }
+    hlog << "(PorousMedium) Tethered cells at the last binding step: " << record.str() << "." << std::endl;
+  }
   convertedAtLastLog = converted;
 }
 

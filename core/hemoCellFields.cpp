@@ -885,18 +885,35 @@ void HemoCellFields::populateBindingSites(plb::Box3D * box) {
 void HemoCellFields::bindCells() {
   PorousMedium & porous = *porousMedium;
   plint radius = 0;
+  bool direct = false;
   for (HemoCellField * type : cellFields) {
-    if (type->doSolidifyMechanics) { radius = std::max(radius, plint(std::ceil(type->binding.distance))); }
+    if (type->doSolidifyMechanics && type->binding.mode == HemoCellField::Binding::Direct) {
+      direct = true;
+      radius = std::max(radius, plint(std::ceil(type->binding.distance)));
+    }
   }
   // The particles of the domain; pre-inlet ranks own none of its blocks but
   // take part in the collective steps.
   const std::vector<plint> & blocks = domain_immersedParticles->getLocalInfo().getBlocks();
   plint flagged = 0;
-  for (plint bid : blocks) {
-    flagged += domain_immersedParticles->getComponent(bid).flagBindingParticles(porous, radius);
+  if (direct) {
+    for (plint bid : blocks) {
+      flagged += domain_immersedParticles->getComponent(bid).flagBindingParticles(porous, radius);
+    }
+  }
+  if (tethering) {
+    // Flagged particles first, then the tethered cells per type: one reduction.
+    std::vector<plint> counts(1 + cellFields.size(), 0), tethered(cellFields.size(), 0);
+    for (plint bid : blocks) { flagged += domain_immersedParticles->getComponent(bid).arrestTetheredCells(tethered); }
+    counts[0] = flagged;
+    std::copy(tethered.begin(), tethered.end(), counts.begin() + 1);
+    plb::global::mpi().allReduceVect(counts, MPI_SUM);
+    flagged = counts[0];
+    porous.setTetheredCells(std::vector<plint>(counts.begin() + 1, counts.end()));
+  } else {
+    plb::global::mpi().reduceAndBcast(flagged, MPI_SUM);
   }
   // Most binding steps bind nothing: then skip the particle and porous communication.
-  plb::global::mpi().reduceAndBcast(flagged, MPI_SUM);
   if (flagged == 0) { return; }
   syncEnvelopes();
   std::vector<plint> bound(cellFields.size(), 0);
@@ -905,6 +922,28 @@ void HemoCellFields::bindCells() {
   porous.exchangeEnvelopes();
   porous.refreshResistance();
   porous.countBoundCells(bound, volume);
+}
+
+void HemoCellFields::rebuildAnchorNodes() {
+  if (!tethering || !porousMedium) { return; }
+  for (plint bid : domain_immersedParticles->getLocalInfo().getBlocks()) {
+    domain_immersedParticles->getComponent(bid).rebuildAnchorNodes(porousMedium->bindingNodes().getComponent(bid),
+                                                                   porousMedium->bindingNodeList(bid));
+  }
+}
+
+void HemoCellFields::applyAdhesionForce() {
+  global.statistics.getCurrent()["adhesionForce"].start();
+  for (plint bid : domain_immersedParticles->getLocalInfo().getBlocks()) {
+    domain_immersedParticles->getComponent(bid).applyAdhesionForce();
+  }
+  global.statistics.getCurrent().stop();
+}
+
+void HemoCellFields::markTetheredVertices() {
+  for (plint bid : domain_immersedParticles->getLocalInfo().getBlocks()) {
+    domain_immersedParticles->getComponent(bid).markTetheredVertices();
+  }
 }
 void HemoCellFields::HemoupdateResidenceTime::processGenericBlocks(Box3D domain, std::vector<AtomicBlock3D *> blocks) {
   dynamic_cast<HemoCellParticleField *>(blocks[0])->updateResidenceTime(rtime);

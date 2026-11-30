@@ -125,6 +125,9 @@ constexpr int OUTPUT_INTERIOR_POINTS = 15;
 constexpr int OUTPUT_SHEAR_RATE = 16;
 constexpr int OUTPUT_STRAIN_RATE = 17;
 constexpr int OUTPUT_RES_TIME = 18;
+/// Cells: the arrest counter of transient binding (binding mode tethered),
+/// consecutive binding steps tethered and slow, per vertex (dimensionless).
+constexpr int OUTPUT_ARREST_COUNT = 19;
 /// Fluid: solid fraction of every porous component (datasets SolidFraction_<name>).
 constexpr int OUTPUT_SOLID_FRACTION = 30;
 /// Fluid: permeability K [m^2] from the solid fractions (SI output; infinite
