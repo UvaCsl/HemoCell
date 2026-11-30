@@ -53,7 +53,7 @@ struct Motion {
 Motion run(T shear, bool diagonal, T adhesion, T friction, int steps) {
   Options options;
   options.porous = plateletComponent();
-  options.platelets = {{3.065, 4.185, 1.093, 90, 0, 0}};
+  options.platelets.push_back(Placement{3.065, 4.185, 1.093, 90, 0, 0});
   options.wallShearRate = shear;
   Tether tether;
   tether.force = adhesion;

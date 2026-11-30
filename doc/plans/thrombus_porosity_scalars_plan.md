@@ -1817,7 +1817,19 @@ continues to round-off, with the same arrest counters (D12).
   (with the arrest) 0.008 to 0.032 s, wall repulsion 0.15 s,
   `collideAndStream` 16.5 s. The tether marking is not timed separately (it
   runs inside the particle update at binding steps).
-* Matrix: MATRIX_RESULTS
+* Matrix (GCC 13.3, 2026-11-30), all passing:
+  * release: `hemocell`, `hemocell_interior_viscosity`, `hemocell_test`,
+    `hemocell_examples` and `hemocell_cases` build without warnings in
+    library, test and new code; CTest `unit`, `validation`, `unit_mpi` and
+    `validation_mpi` pass (506 s; validation 226 s on 1 rank).
+  * sanitize (AddressSanitizer and UBSan) and debug (`PLB_DEBUG`): the unit
+    tests pass on 1 rank (148 tests) and 2 ranks (150), no sanitizer report.
+    The sanitize build warned once (`-Warray-bounds`, a GCC false positive on
+    a vector assignment from an initializer list in the new validation
+    test); the line was rewritten and the build is clean.
+  * `scripts/ci/smoke_drivers.py --slow`: every driver passes,
+    `cases/platelet_tethering` and `cases/thrombus_example` among them.
+  * Not checked locally: the Clang build of the CI.
 * Open for the maintainer: (1) an implicit friction, if the slowing of D10
   is wanted; (2) whether the tether window should see the shear rate of the
   flow without the cell's own forces (e.g. evaluated away from vertices);
