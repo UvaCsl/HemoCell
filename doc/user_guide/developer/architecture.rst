@@ -89,6 +89,11 @@ One time step
 #. **Scalars** (with ``<scalars>``, every ``stepEvery()`` iterations):
    ``ScalarTransport::step()`` with the velocity of this fluid step; see
    :ref:`scalars`.
+#. **Reactions** (with ``<reactions>``, every ``stepEvery()`` iterations of
+   the reactions): ``ReactionSystem::step()``, an explicit Euler step of all
+   rules in the fluid and clot-wall nodes, which changes concentrations and
+   solid fractions (then the resistance and the binding and repulsion lists)
+   but never lattice dynamics; see :ref:`reactions`.
 #. **Velocity interpolation** (every ``particleVelocityUpdateTimescale``
    iterations): interpolate ``sv.v`` from the kernel nodes computed in step 3,
    then ``syncEnvelopes()``.

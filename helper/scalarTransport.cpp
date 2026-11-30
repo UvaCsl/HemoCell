@@ -603,7 +603,6 @@ void ScalarTransport::applyHeldValues(Species & s) {
     plb::ScalarField3D<T> & c = s.c->getComponent(bid);
     const plb::ScalarField3D<int> & m = mask->getComponent(bid);
     plb::SmartBulk3D bulk(mask->getMultiBlockManagement(), bid);
-    for (const Region & r : s.fixed) { held.push_back(std::make_pair(r.box, r.value)); }
     for (const std::pair<plb::Box3D, T> & h : held) {
       plb::Box3D inside;
       if (!plb::intersect(bulk.getBulk(), h.first, inside)) { continue; }
@@ -619,7 +618,7 @@ void ScalarTransport::applyHeldValues(Species & s) {
   }
 }
 
-void ScalarTransport::step() {
+void ScalarTransport::prepare() {
   if (!boundariesChecked) { checkBoundaries(); }
   if (!maskBuilt) {
     refreshMask();
@@ -628,6 +627,17 @@ void ScalarTransport::step() {
       s->c->duplicateOverlaps(plb::modif::staticVariables);
     }
   }
+}
+
+void ScalarTransport::concentrationChanged(int s) {
+  checkIndex(s);
+  prepare();
+  applyHeldValues(*all[s]);
+  all[s]->c->duplicateOverlaps(plb::modif::staticVariables);
+}
+
+void ScalarTransport::step() {
+  prepare();
   fillVelocity();
   for (std::unique_ptr<Species> & s : all) {
     switch (fluxLimiter) {

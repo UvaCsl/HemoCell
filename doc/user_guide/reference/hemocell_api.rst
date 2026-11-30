@@ -259,6 +259,45 @@ absolute lattice coordinates.
    * - ``totalAmount(i)``, ``range(i, min, max)``
      - The amount [mol] in fluid and clot-wall nodes, the smallest and
        largest concentration (collective).
+   * - ``concentrationChanged(i)``
+     - After changing bulk concentrations outside ``step()``: sets the held
+       nodes again and exchanges the envelopes (collective).
+
+Reaction rules
+--------------
+
+``hemo::ReactionSystem`` (``hemocell.reactions()``, ``helper/reactionRules.h``;
+see :ref:`reactions`). Rates are in SI units: concentrations per second
+[mol/(m\ :sup:`3` s)], solid fractions per second [1/s].
+
+.. list-table::
+   :header-rows: 1
+   :widths: 48 52
+
+   * - Member
+     - Purpose
+   * - ``addRule(rule)``
+     - Add a rule (owned afterwards); returns its index. Every rank adds the
+       same rules in the same order. Rules of the configuration are added by
+       ``initializeCellfield()``.
+   * - ``rule(i)``, ``numberOfRules()``
+     - The rules (``name()``, ``description(system)``).
+   * - ``step()``
+     - One reaction step of all rules over all fluid and clot-wall nodes.
+       ``iterate()`` calls it every ``stepEvery()`` iterations, after the
+       scalar transport. Collective.
+   * - ``stepEvery()``, ``setStepEvery(n)``, ``checkTimeStep()``
+     - The interval (0 until resolved at the first iteration), and the check
+       of the rate constants against it.
+   * - ``clampedConcentrations()``, ``clampedSolidFractions()``
+     - Clamps since the start, all ranks (collective).
+
+Built-in rules (``hemo::DepositionRule``, ``ReleaseRule``, ``DecayRule``,
+``ConversionRule``) take species and component indices, a gate
+(``hemo::ReactionGate()``, ``ReactionGate::stepAt(s, threshold)``,
+``ReactionGate::hillOf(s, half, n)``) and a window
+(``hemo::ShearWindow(min, max)``, 1/s). A rule of a case's own derives from
+``hemo::ReactionRule`` (see :ref:`developer/extending:Adding a reaction rule`).
 
 Output and checkpointing
 ------------------------

@@ -72,8 +72,10 @@ time step ``dts = N_s dt``:
 * **Sources**, after the update: volumetric sources ``S`` [mol/(m\ :sup:`3`
   s)] in a box, wall fluxes ``J`` [mol/(m\ :sup:`2` s)] through the faces
   between wall nodes of a box (or the binding sites of the porous medium) and
-  the scalar domain, and regions held at a fixed concentration. Reaction
-  rules (a later work package) add their own.
+  the scalar domain, and regions held at a fixed concentration (where one
+  overlaps a Dirichlet face, the face's value holds). :ref:`Reaction rules
+  <reactions>` change the concentrations in a step of their own, after the
+  transport; the held nodes are set again after it.
 
 Stability (fatal errors with the measured value):
 

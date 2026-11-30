@@ -21,4 +21,5 @@ If you just want to run a simulation, start with :ref:`from_source` and the
    porous_medium
    binding
    scalars
+   reactions
    parallelism

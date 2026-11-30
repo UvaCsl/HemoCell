@@ -198,6 +198,8 @@ void HemoCell::initializeCellfield() {
   if (porousMediumEnabled(*cfg)) { cellfields->porousMedium = new PorousMedium(*cellfields, *cfg); }
   // After the porous medium, whose clot walls the scalars read.
   if (scalarsEnabled(*cfg)) { cellfields->scalars = new ScalarTransport(*cellfields, *cfg); }
+  // After both, whose species and components its rules name.
+  if (reactionsEnabled(*cfg)) { cellfields->reactions = new ReactionSystem(*cellfields, *cfg); }
 
   // Correct place for init
   loadBalancer = new LoadBalancer(*this);
@@ -217,6 +219,14 @@ ScalarTransport & HemoCell::scalars() {
           "initializeCellfield() first.");
   }
   return *cellfields->scalars;
+}
+
+ReactionSystem & HemoCell::reactions() {
+  if (!cellfields || !cellfields->reactions) {
+    fatal("(HemoCell) There are no reactions: add a <reactions> section to the configuration and call "
+          "initializeCellfield() first.");
+  }
+  return *cellfields->reactions;
 }
 
 void HemoCell::setOutputs(string name, vector<int> outputs) {
@@ -334,6 +344,7 @@ void HemoCell::writeOutput() {
     if (global.enableSolidifyMechanics) { cellfields->porousMedium->writeBoundCellsCSV(iter); }
   }
   if (cellfields->scalars) { cellfields->scalars->logStatus(); }
+  if (cellfields->reactions) { cellfields->reactions->logStatus(); }
 
 
   lastOutput = global.statistics.elapsed();
@@ -443,6 +454,13 @@ void HemoCell::iterate() {
   if (cellfields->scalars && iter % cellfields->scalars->stepEvery() == 0) {
     global.statistics.getCurrent()["scalarTransport"].start();
     cellfields->scalars->step();
+    global.statistics.getCurrent().stop();
+  }
+  // Reaction rules on the transported concentrations; they never change the
+  // lattice dynamics (nodes they make dense convert at the wall update).
+  if (cellfields->reactions && iter % cellfields->reactions->stepEvery() == 0) {
+    global.statistics.getCurrent()["reactions"].start();
+    cellfields->reactions->step();
     global.statistics.getCurrent().stop();
   }
 
@@ -835,6 +853,7 @@ void HemoCell::sanityCheck() {
          << " iterations." << endl;
   }
   if (cellfields->scalars) { cellfields->scalars->checkBoundaries(); }
+  if (cellfields->reactions) { cellfields->reactions->checkTimeStep(); }
   // Binding needs synchronised particle envelopes (complete cells).
   if (cellfields->solidifyTimescale == 0) {
     cellfields->solidifyTimescale = cellfields->particleVelocityUpdateTimescale;

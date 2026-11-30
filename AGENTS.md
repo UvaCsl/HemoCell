@@ -149,6 +149,7 @@ different one (fatal).
 | `core/porousDynamics.*`, `config/hemoDescriptors.h` | Fluid descriptor, Guo-Darcy (porous) dynamics and the fluid-dynamics factory |
 | `helper/porousMedium.*` | Porous medium: solid components and permeability laws, solid-fraction fields, resistance in the lattice, clot walls, binding nodes and repulsive dense nodes, bound-cell counters, their output and checkpoints |
 | `helper/scalarTransport.*` | Passive scalars: species fields, node mask (fluid, wall, clot wall), flux-limited advection and diffusion, sources, boundary conditions, checkpoints |
+| `helper/reactionRules.*` | Reaction rules: `ReactionRule` interface, built-in rules and their XML factory, the reaction step (explicit Euler, clamps) on concentrations and solid fractions |
 | `mechanics/` | `CellMechanics`, RBC/PLT/WBC/malaria force laws, reference cell constants, SI–LBM conversion in `Parameters` |
 | `config/` | XML access (strict section reading in `xmlChecks.h`), compile-time constants, global runtime settings and logging |
 | `helper/` | Arrays/geometry, mesh generation/metrics, cell/fluid/particle statistics, local shear rate (`shearRate.h`), voxelization, stretching, pre-inlets, load balancing, profiling and optional physics helpers |
@@ -204,7 +205,9 @@ Typical initialization order (see `examples/pipeflow/pipeflow.cpp`):
 
 `iterate()` spreads particle forces, advances the fluid, transports the
 passive scalars (with `<scalars>`, every `stepEvery()` iterations, with the
-velocity of that fluid step), interpolates velocity
+velocity of that fluid step), applies the reaction rules (with `<reactions>`,
+every reaction `stepEvery()` iterations; they change concentrations and solid
+fractions, never lattice dynamics), interpolates velocity
 and synchronizes particles at the configured interval, binds cells near
 binding nodes into the porous medium (with `<enableSolidifyMechanics>`),
 converts dense porous nodes into clot walls (with a porous medium, both at
@@ -415,8 +418,8 @@ timings. Run it deliberately with a matching rank count and configuration, e.g.
 (GitHub workflow `performance.yml`, manual, self-hosted runner).
 The unit tests cover selected components (particle grid and repulsion, config
 reader, arrays, particle copies, logging, checkpoint restart, membrane forces
-of every model, determinism, periodic/block/pre-inlet transfer, porous medium
-and binding); passing them
+of every model, determinism, periodic/block/pre-inlet transfer, porous medium,
+binding, scalars and reactions); passing them
 is not sufficient verification for solver changes.
 
 `scripts/ci/smoke_drivers.py` (from the repository root, after building
@@ -457,6 +460,11 @@ Match verification to the change:
   compare with exact or classical solutions. Fluid-only runs must agree bit
   for bit between decompositions and across restarts. Every face is computed
   identically by the two blocks that share it; keep it so.
+- Reaction rules: `ReactionRules.*`, `Reactions.*` and `ReactionValidation.*`
+  (tests/validation/reactions) on 1 and 2 ranks. Rules are evaluated per
+  node from that node's state only, so fluid-only runs agree bit for bit
+  between decompositions and across restarts; keep it so. A new built-in rule
+  gets a formula test in `tests/unit/test_reaction_rules.cpp`.
 - I/O: inspect representative datasets/CSV and exercise affected postprocessing.
   Performance changes: compare the same case/configuration, ranks and workload
   using `hemo::global.statistics`, and verify numerical behavior as well.

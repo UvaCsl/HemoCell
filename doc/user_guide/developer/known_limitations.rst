@@ -49,6 +49,13 @@ Passive scalars
    few nodes are not resolved; the scalars pass through membranes; not in a
    pre-inlet or with load balancing (see :ref:`scalars`).
 
+Reaction rules
+   Explicit Euler with a fixed step (stiff rates need a short interval);
+   negative values and solid fractions beyond their bound are clamped, which
+   does not conserve amounts (the clamps are counted and logged); rules see
+   only their node; the clamp counters start from 0 at a restart (see
+   :ref:`reactions`).
+
 ``cases/``
    Research cases, some experimental or incompletely validated. Validate before
    treating them as reference behaviour.

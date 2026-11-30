@@ -28,6 +28,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "hemoCellFields.h"
 #include "porousMedium.h"
+#include "reactionRules.h"
 #include "scalarTransport.h"
 #include "hemocell.h"
 #include "readPositionsBloodCells.h"
@@ -58,6 +59,7 @@ HemoCellFields::HemoCellFields(MultiBlockLattice3D<T, DESCRIPTOR> & lattice_, un
 }
 
 HemoCellFields::~HemoCellFields() {
+  delete reactions;
   delete scalars;
   delete porousMedium;
   if (immersedParticles) { delete immersedParticles; }

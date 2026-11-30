@@ -8,6 +8,29 @@ In this changelog, we consider the following classes of changes:
 
 3.0 (unreleased)
 ----------------
+* Reaction rules (work package 4 of `doc/plans/thrombus_porosity_scalars_plan.md`;
+  see `doc/user_guide/concepts/reactions.rst`)
+  * `hemo::ReactionSystem` (`helper/reactionRules.h`, `hemocell.reactions()`),
+    created when the configuration has a `<reactions>` section: every
+    `<stepEvery>` fluid steps, after the scalar transport, an explicit Euler
+    step of all rules in the fluid and clot-wall nodes, changing the
+    concentrations of the scalars and the solid fractions of the porous
+    medium (then the resistance, binding and repulsion nodes follow; nodes
+    convert at the next wall update). Negative values and solid fractions
+    above `<maximumSolidFraction>` are clamped, counted and logged.
+  * Built-in rules `deposition`, `release`, `decay` and `conversion` with
+    gates (`one`, `step`, `hill`) and shear-rate windows, from XML or C++;
+    rules of a case's own derive from `hemo::ReactionRule`. Fatal errors for
+    invalid settings and for rate constants too large for the step.
+  * `ScalarTransport::concentrationChanged()`: held nodes and envelopes after
+    a change outside the transport step.
+  * Tests `ReactionRules.*`, `Reactions.*` and `ReactionValidation.*` (R1 to
+    R6 of the plan, 1 and 2 ranks): the Euler steps, gates, shear windows in
+    Poiseuille flow, fibrin from transported thrombin turning into clot
+    walls, the flow slowing to the Brinkman flow, clamps, output, one and
+    two blocks and restarts bit for bit; a rule written against `hemocell.h`
+    alone. About 7 ns per node and reaction step, 21 ns with a rule that
+    changes solid fractions.
 * Passive scalars (work package 3 of `doc/plans/thrombus_porosity_scalars_plan.md`;
   see `doc/user_guide/concepts/scalars.rst`)
   * `hemo::ScalarTransport` (`helper/scalarTransport.h`, `hemocell.scalars()`),

@@ -27,6 +27,7 @@ namespace hemo {
 class HemoCellFields;
 class InteriorViscosityHelper;
 class PorousMedium;
+class ReactionSystem;
 class ScalarTransport;
 }
 #include "hemoCellParticleField.h"
@@ -328,6 +329,9 @@ public:
   /// The passive scalars, created by HemoCell::initializeCellfield() if the
   /// configuration has `<scalars>` (else 0); owned by this object.
   ScalarTransport * scalars = 0;
+  /// The reaction rules, created by HemoCell::initializeCellfield() if the
+  /// configuration has `<reactions>` (else 0); owned by this object.
+  ReactionSystem * reactions = 0;
 
   plb::CommunicationStructure3D * large_communicator = 0;
 

@@ -153,6 +153,33 @@ These options are denoted with a bold **case.cpp**.
         faces without one are periodic where the lattice is and ``noFlux``
         elsewhere
 
+  * ``<reactions>`` optional: reaction rules on the scalars and the solid
+    fractions (see :ref:`reactions`); needs ``<scalars>`` or
+    ``<porousMedium>``. Unknown elements in it, in a rule, or not belonging to
+    the rule's type are a fatal error.
+
+    * ``<stepEvery>`` fluid steps per reaction step (at least 1; default the
+      scalars' ``<stepEvery>``, else 1); a first-order rate constant ``k``
+      with ``k * stepEvery * dt > 1`` is a fatal error
+    * ``<maximumSolidFraction>`` bound on the sum of the solid fractions of a
+      node, in (0, 1] (default 1)
+    * ``<rule>`` a rule, repeated for each; species and components by name
+      (of ``<scalars>`` and ``<porousMedium>``):
+
+      * ``<type>`` ``deposition``, ``release``, ``decay`` or ``conversion``
+      * ``<rate>`` k, positive: 1/s, for ``release`` mol/(m³ s) at solid
+        fraction 1
+      * ``deposition``: ``<component>``, ``<phiMax>`` (0, 1] (default 1),
+        ``<consumption>`` mol/m³ per unit of solid fraction (default 0, needs
+        ``<species>``), a gate, ``<shearMin>`` and ``<shearMax>`` [1/s]
+      * ``release``: ``<species>``, ``<component>``, ``<shearMin>``,
+        ``<shearMax>``
+      * ``decay``: ``<species>``
+      * ``conversion``: ``<from>``, ``<to>``, ``<yield>`` (default 1), a gate
+      * gate: ``<gate>`` ``one`` (default), ``step`` with ``<species>`` and
+        ``<threshold>`` [mol/m³], or ``hill`` with ``<species>``,
+        ``<halfSaturation>`` [mol/m³] and ``<hillExponent>`` (default 1)
+
 
 CELL.xml and CELL.pos
 ---------------------

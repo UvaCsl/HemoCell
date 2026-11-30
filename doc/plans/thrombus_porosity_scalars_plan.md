@@ -1,7 +1,7 @@
 # Development plan: porous thrombus, passive scalars and reaction rules
 
-Status: WP0 to WP3 implemented on branch `thrombus` (see "WP0 status" to
-"WP3 status" in section 5); WP4 to WP6 not started. Written against commit `3b81de5` (branch `refactor`).
+Status: WP0 to WP4 implemented on branch `thrombus` (see "WP0 status" to
+"WP4 status" in section 5); WP5 and WP6 not started. Written against commit `3b81de5` (branch `refactor`).
 File and line references in sections 2 to 4 are to that commit.
 
 Revision 2: a node whose resistance reaches a threshold `alpha_wall` becomes a
@@ -1453,6 +1453,77 @@ Tasks
 
 Acceptance: R1 to R6 pass; a custom rule written in a test compiles against the
 public headers only.
+
+**WP4 status (branch `thrombus`).** Implemented as in 3.3 and 4.4:
+`helper/reactionRules.{h,cpp}` (`hemo::ReactionRule`, `ReactionGate`,
+`ShearWindow`, the built-in `DepositionRule`, `ReleaseRule`, `DecayRule`,
+`ConversionRule`, `reactionRuleFromXML()`, `hemo::ReactionSystem`,
+`hemocell.reactions()`), the step in `iterate()` right after the scalar
+transport, `<reactions>` (read with `config/xmlChecks.h`), the interval and
+rate checks in `sanityCheck()`, and the clamp counts in the output log.
+Choices made where the plan left them open:
+
+* Operator splitting (task 3): the reaction step changes the concentrations
+  itself; then `ScalarTransport::concentrationChanged()` sets the held nodes
+  again and exchanges the envelopes. Only fields that changed somewhere are
+  exchanged (one reduction decides); if solid fractions changed, the porous
+  fields are exchanged and `refreshResistance()` updates `alpha`, the binding
+  nodes and the repulsive nodes.
+* The interface of 4.4 gained `ReactionState::clotWall` and, on
+  `ReactionRule`, `description(system)` (names for the log),
+  `maximumRate()` (the largest first-order rate constant: `k dtr > 1` is a
+  fatal error, where explicit Euler overshoots) and
+  `largestSpecies()`/`largestComponent()` (checked by `addRule()`).
+* `N_r` defaults to the scalars' `N_s` (else 1), resolved at the first
+  iteration; a warning if it is not a multiple of `N_s`.
+* The bound `phi_max` on the sum of the solid fractions of 3.3 is
+  `<maximumSolidFraction>` (default 1); where a node would exceed it, this
+  step's increases are reduced in proportion (to 0 if the node was at the
+  bound). Each clamp (a negative concentration, a node's solid fractions) is
+  counted; the counts since the last output are logged. They are not
+  checkpointed.
+* `deposition` uses `max(0, phiMax - phi)`, so it never removes material
+  deposited otherwise; its consumption takes the species of `<species>` (the
+  gate's). In the XML `<species>` is always the `s` of the table in 3.3;
+  `conversion` has `<from>`, `<to>`, `<yield>`; the gates have
+  `<threshold>`, `<halfSaturation>`, `<hillExponent>`; windows
+  `<shearMin>`, `<shearMax>`. Elements that do not belong to the rule's type
+  or gate are fatal.
+* Rules from the XML are built in `initializeCellfield()` and can only name
+  species and components of the configuration; rules on those a case adds in
+  C++ are added with `addRule()`. `<reactions>` needs `<scalars>` or
+  `<porousMedium>`. The reactions have no state in checkpoints.
+
+Found and fixed: `ScalarTransport::applyHeldValues()` (WP3) appended the
+held regions again for every block, so where a held region overlapped a
+Dirichlet face the face's value held on the first block of a rank and the
+region's on the others (`Scalars.HeldValuesAreTheSameOnEveryBlock` fails
+without the fix).
+
+Results (`tests/unit/test_reaction_rules.cpp`,
+`tests/integration/test_reactions.cpp`, `test_reaction_custom_rule.cpp`,
+`tests/validation/reactions`, 1 and 2 ranks, identical numbers):
+
+| | Result |
+|---|---|
+| R1 | Uniform deposition: `phi_n` to 1e-12 over 150 steps, the consumed species to 1e-12, the resistance in the lattice and the binding nodes follow; error against `1 - exp(-k t)` within 10 % of the first-order Euler error `n (k dtr)^2 / 2 phiMax exp(-k t)` |
+| R2 | Step gate: exactly no change of `phi` or `c` below the threshold; open at it; a node at the threshold that consumes thrombin closes its gate after one step |
+| R3 | Poiseuille flow at tau 1 and 1.82: the window selects exactly the planes whose shear rate lies in it; `hemo::shearRate()` within 1e-5 (tau 1) and 6.4e-5 (tau 1.82) of the analytic value |
+| R4 | Channel flow with thrombin held on an upstream wall patch, transported and decaying: fibrin exactly where thrombin reached the threshold (a test rule records where the gate was ever open), in 28 nodes outside the patch; nodes at `alpha_wall` are clot walls after the wall update (52), the scalar mask follows; in the patch `phi` follows the Euler steps to 1e-12 through the conversion, and rules see shear rate 0 in clot walls; one and two blocks (and ranks) bit for bit. Below the wall threshold: a developed flow slows monotonically to the Brinkman flow of the final solid fraction (flow rate +0.17 %, L2 error 2.2e-3) |
+| R5 | A sink larger than the amount and solid fractions beyond `<maximumSolidFraction>` (two components), and a rule removing more than present: no negative values, sums at the bound, every clamp counted |
+| R6 | Restart during the deposition (clot walls present), on the same and on another decomposition: continues bit for bit |
+| | Output of every porous and scalar field does not change the run (bit for bit); a rule written against `hemocell.h` alone (logistic growth) follows its discrete solution to 1e-14 |
+
+R4 holds the thrombin on a wall patch (`addFixedRegion()`) rather than
+feeding it by a wall flux, so that the patch always gates open; WP5's example
+uses the wall flux. `Output.DoesNotChangeTrajectory` with cells and every new
+feature (section 6, regression) is left for the full matrix of WP5.
+
+Cost on one core (32^3 nodes, two species, one component): 6.7 ns per node
+and reaction step without rules, 21 ns with one deposition (most of it the
+refresh of the resistance and the envelope exchange), 22 ns more with a
+shear-rate window (the shear rate of every node), 41 ns with four rules. The
+profiler entry is `reactions` in `iterate`.
 
 ### WP5 Integrated example and clean-up
 

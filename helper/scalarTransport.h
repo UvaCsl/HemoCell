@@ -156,6 +156,13 @@ public:
   void setConcentration(int species, const std::function<T(plint, plint, plint)> & value);
   /// Copy the bulk of the concentration of @p species into the envelopes of the neighbouring blocks. Collective.
   void exchangeEnvelopes(int species);
+  /**
+   * @brief Call after changing bulk concentrations of @p species outside
+   * step() (the reaction step does): sets the held nodes (dirichlet faces,
+   * addFixedRegion()) to their values again and exchanges the envelopes.
+   * Collective.
+   */
+  void concentrationChanged(int species);
 
   /**
    * @brief One update of every species with `dts = stepEvery() * dt`: the
@@ -221,6 +228,8 @@ private:
   plb::MultiScalarField3D<V> * newField(V initial);
   void checkIndex(int species) const;
   void checkDiffusion(const Species & s) const;
+  /// Check the boundaries and build the mask (with the held values) if not done yet. Collective.
+  void prepare();
   void fillVelocity();
   template <class Limiter>
   void update(Species & s);

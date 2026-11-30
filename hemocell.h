@@ -32,6 +32,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "hemoCellFields.h"
 #include "porousDynamics.h"
 #include "porousMedium.h"
+#include "reactionRules.h"
 #include "scalarTransport.h"
 
 /* IO */
@@ -185,6 +186,16 @@ public:
    * initializeCellfield() on; fatal error otherwise. See ScalarTransport.
    */
   ScalarTransport & scalars();
+
+  /**
+   * @brief The reaction rules acting on the scalars and the solid fractions.
+   *
+   * Exist if the configuration has a `<reactions>` section, from
+   * initializeCellfield() on; fatal error otherwise. Rules of a case of its
+   * own are added with `reactions().addRule(new MyRule(...))`. See
+   * ReactionSystem.
+   */
+  ReactionSystem & reactions();
 
   /**
    * @brief Let the cells of type @p name bind (solidify): a cell with a vertex

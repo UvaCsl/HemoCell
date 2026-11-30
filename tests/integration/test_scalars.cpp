@@ -403,6 +403,31 @@ TEST(Scalars, SourcesAndHeldValues) {
   EXPECT_GT(c[index(box, 1, 3, 3)], 0); // diffused from the face
 }
 
+// Where a held region overlaps a dirichlet face the face's value holds, on
+// every block alike (the held regions were once appended again per block, so
+// that the region won on all blocks but the first of a rank).
+TEST(Scalars, HeldValuesAreTheSameOnEveryBlock) {
+  const Channel box = {8, 8, 8, false};
+  Options options;
+  options.scalars = species("a", diffusivityAtTauOne(0.01), "<boundary><xNeg>dirichlet 2</xNeg></boundary>");
+  options.blocks[0] = 1;
+  options.blocks[1] = 2;
+  options.blocks[2] = 1;
+  char * args[] = {(char *)"test", NULL};
+  hemo::HemoCell hemocell(scalarConfig(options), 0, args, hemo::HemoCell::MPIHandle::External);
+  porous_test::setupChannel(hemocell, box);
+  hemocell.setSystemPeriodicity(0, false);
+  hemocell.scalars().addFixedRegion(0, plb::Box3D(0, 1, 0, 7, 0, 7), 3.);
+  stepScalars(hemocell, 2);
+  const std::vector<double> c = gatherConcentration(hemocell, box, 0);
+  for (plb::plint y = 0; y < box.ny; y++) {
+    for (plb::plint z = 0; z < box.nz; z++) {
+      EXPECT_EQ(c[index(box, 0, y, z)], 2.) << y << " " << z;
+      EXPECT_EQ(c[index(box, 1, y, z)], 3.) << y << " " << z;
+    }
+  }
+}
+
 // S9: two reservoirs held at c = 1 and 0 (x faces) and between them a slab of
 // four nodes: clot walls with factor 1, 0.5 and 0, geometry walls. The steady
 // flux equals the series resistance of the faces (fluid D, clot walls f D,
