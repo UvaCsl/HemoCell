@@ -97,15 +97,19 @@ public:
   void snapshotParticles();
   /// Discard the current particles and put back those kept by snapshotParticles().
   void restoreParticles();
-  void populateBoundaryParticles();
-  /// Rebuild boundaryParticles from scratch after walls changed (clot walls,
-  /// PorousMedium::updateWalls()). Not collective.
-  void rebuildBoundaryParticles() {
-    boundaryParticles.clear();
-    populateBoundaryParticles();
-  }
+  /**
+   * @brief Rebuild boundaryParticles, the wall-repulsion nodes: the nodes
+   * that repel (@p repelling != 0) next to one that does not, in block-local
+   * lattice coordinates from -1 to n (one layer beyond the lattice block on
+   * each side), sorted. HemoCellFields::populateBoundaryParticles() calls it
+   * with the field it exchanged. Not collective.
+   * @param[in] repelling the repelling-node flags of this block, reaching at
+   * least two layers beyond the lattice block (fatal error otherwise)
+   */
+  void populateBoundaryParticles(const plb::ScalarField3D<int> & repelling);
   /// Number of particles (envelope copies included) whose nearest lattice
-  /// node is the block-local node (x, y, z), which must lie in the block.
+  /// node is the block-local node (x, y, z), which must lie in the block or
+  /// at most one node beyond it.
   /// Rebuilds the particle grid if the particles changed. Not collective.
   unsigned int particlesAtNode(plint x, plint y, plint z) {
     if (!pg_up_to_date) { update_pg(); }
@@ -253,6 +257,8 @@ public:
   plb::BlockLattice3D<T, DESCRIPTOR> * atomicLattice = 0;
 
   std::vector<plint> neighbours;
+  /// Wall-repulsion nodes (populateBoundaryParticles()), block-local lattice
+  /// coordinates from -1 to n per axis.
   std::vector<plb::Dot3D> boundaryParticles;
   pluint envelopeSize;
   pluint getsize() { return particles.size(); }
@@ -297,8 +303,9 @@ private:
   /// for removal by spreadParticleForce(); warns for the first one (count 0).
   void dropNonFiniteParticle(HemoCellParticle & particle, plint & count);
 
-  /// Particles binned per lattice node; valid only while pg_up_to_date is
-  /// true (any change to `particles` invalidates it, see update_pg()).
+  /// Particles binned per lattice node, the lattice block and one layer
+  /// around it; valid only while pg_up_to_date is true (any change to
+  /// `particles` invalidates it, see update_pg()).
   ParticleGrid particleGrid;
 
   std::vector<hemo::Array<T, 3> *> allocated_for_output;

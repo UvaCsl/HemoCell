@@ -177,16 +177,10 @@ Repulsion
    ``kRep = 5`` pN, a low value chosen to have an effect, not a validated one.
    Particle and wall repulsion must use the same update interval.
 
-   Wall repulsion depends slightly on the block decomposition. Every block
-   computes the repulsion of the envelope copies of vertices itself, from the
-   wall nodes it lists, and the copies' forces are spread into its nodes. A
-   platelet resting on a wall across a block boundary in y moved by 2e-5 to
-   5e-5 of the domain size differently than on one block after 1000 to 2500
-   steps; without wall repulsion, or across a block boundary in x, the runs
-   agree to round-off (found with ``Tethering.SameRunOnEveryDecomposition``).
-   Most of it comes from the outermost envelope layer on the upper sides of a
-   block, which ``populateBoundaryParticles()`` does not list: listing it
-   reduced the difference twentyfold in that test (not changed yet).
+   The repulsion of a vertex does not depend on the block decomposition: every
+   block computes it for the copies of vertices it holds as their owner does
+   (``Repulsion.EnvelopeCopiesGetTheOwnersRepulsion``), and cell paths agree
+   to round-off between decompositions (``Tethering.SameRunOnEveryDecomposition``).
 
 Bending torque
    The bending force of a vertex acts along its patch normal and is balanced by
@@ -247,4 +241,5 @@ Software constraints
   it reach the first envelope layer only; the second keeps the background
   dynamics. It does not affect the fluid of the bulk, but IBM kernels that
   reach the second layer see such a wall node as fluid. Clot walls are set on
-  both layers.
+  both layers. Wall repulsion takes its wall nodes from a field of its own
+  (``HemoCellFields::populateBoundaryParticles()``) and is not affected.

@@ -62,6 +62,7 @@ HemoCellFields::~HemoCellFields() {
   delete reactions;
   delete scalars;
   delete porousMedium;
+  for (plb::MultiScalarField3D<int> * field : repellingNodes) { delete field; }
   if (immersedParticles) { delete immersedParticles; }
   for (HemoCellField * field : cellFields) { delete field; }
   if (large_communicator) { delete large_communicator; }
@@ -864,15 +865,52 @@ void HemoCellFields::applyBoundaryRepulsionForce(bool resetFirst) {
   global.statistics.getCurrent().stop();
 }
 
-void HemoCellFields::HemoPopulateBoundaryParticles::processGenericBlocks(Box3D domain,
-                                                                         std::vector<AtomicBlock3D *> blocks) {
-  dynamic_cast<HemoCellParticleField *>(blocks[0])->populateBoundaryParticles();
-}
 void HemoCellFields::populateBoundaryParticles() {
-  vector<MultiBlock3D *> wrapper;
-  wrapper.push_back(immersedParticles);
-  HemoPopulateBoundaryParticles * fnct = new HemoPopulateBoundaryParticles();
-  applyProcessingFunctional(fnct, immersedParticles->getBoundingBox(), wrapper);
+  // The domain lattice with its particles and the porous medium, and the
+  // pre-inlet lattice with its particles. Every rank exchanges both fields.
+  MultiBlockLattice3D<T, DESCRIPTOR> * lattices[2] = {hemocell.domain_lattice ? hemocell.domain_lattice : lattice,
+                                                      hemocell.preInlet ? hemocell.preinlet_lattice : nullptr};
+  MultiParticleField3D<HemoCellParticleField> * fields[2] = {domain_immersedParticles, preinlet_immersedParticles};
+  for (int part = 0; part < 2; part++) {
+    if (!lattices[part] || !fields[part]) { continue; }
+    MultiBlockLattice3D<T, DESCRIPTOR> & fluid = *lattices[part];
+    const MultiBlockManagement3D & management = fluid.getMultiBlockManagement();
+    if (!repellingNodes[part]) {
+      // Two layers more than the lattice: the list reaches one layer beyond
+      // the lattice block and looks one further for nodes that do not repel.
+      repellingNodes[part] = new MultiScalarField3D<int>(
+          MultiBlockManagement3D(fluid.getSparseBlockStructure(), management.getThreadAttribution().clone(),
+                                 management.getEnvelopeWidth() + 2, management.getRefinementLevel()),
+          defaultMultiBlockPolicy3D().getBlockCommunicator(), defaultMultiBlockPolicy3D().getCombinedStatistics(),
+          defaultMultiBlockPolicy3D().getMultiScalarAccess<int>(), 0);
+    }
+    MultiScalarField3D<int> & repelling = *repellingNodes[part];
+    for (int axis = 0; axis < 3; axis++) { repelling.periodicity().toggle(axis, fluid.periodicity().get(axis)); }
+    // The bulk of every block from its lattice block (its own envelope need not hold the walls).
+    for (plint bid : repelling.getLocalInfo().getBlocks()) {
+      ScalarField3D<int> & flags = repelling.getComponent(bid);
+      const BlockLattice3D<T, DESCRIPTOR> & block = fluid.getComponent(bid);
+      const std::vector<char> * dense = part == 0 && porousMedium ? porousMedium->repulsiveNodes(bid) : nullptr;
+      SmartBulk3D bulk(management, bid);
+      const Box3D local = bulk.toLocal(bulk.getBulk());
+      const plint ox = block.getLocation().x - flags.getLocation().x,
+                  oy = block.getLocation().y - flags.getLocation().y,
+                  oz = block.getLocation().z - flags.getLocation().z;
+      const plint ny = block.getNy(), nz = block.getNz();
+      for (plint x = local.x0; x <= local.x1; x++) {
+        for (plint y = local.y0; y <= local.y1; y++) {
+          for (plint z = local.z0; z <= local.z1; z++) {
+            flags.get(x + ox, y + oy, z + oz) =
+                block.get(x, y, z).getDynamics().isBoundary() || (dense && (*dense)[(x * ny + y) * nz + z]);
+          }
+        }
+      }
+    }
+    repelling.duplicateOverlaps(modif::staticVariables);
+    for (plint bid : fields[part]->getLocalInfo().getBlocks()) {
+      fields[part]->getComponent(bid).populateBoundaryParticles(repelling.getComponent(bid));
+    }
+  }
 }
 
 void HemoCellFields::populateBindingSites(plb::Box3D * box) {
@@ -1087,9 +1125,6 @@ HemoCellFields::HemoGetParticles * HemoCellFields::HemoGetParticles::clone() con
 }
 HemoCellFields::HemoSetParticles * HemoCellFields::HemoSetParticles::clone() const {
   return new HemoCellFields::HemoSetParticles(*this);
-}
-HemoCellFields::HemoPopulateBoundaryParticles * HemoCellFields::HemoPopulateBoundaryParticles::clone() const {
-  return new HemoCellFields::HemoPopulateBoundaryParticles(*this);
 }
 HemoCellFields::HemoDeleteNonLocalParticles * HemoCellFields::HemoDeleteNonLocalParticles::clone() const {
   return new HemoCellFields::HemoDeleteNonLocalParticles(*this);

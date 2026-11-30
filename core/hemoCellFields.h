@@ -201,7 +201,18 @@ public:
   /// Add particles to local processors
   void addParticles(std::vector<HemoCellParticle> & particles);
 
-  /// Add boundary particles on the fluid-solid boundary
+  /**
+   * @brief Rebuild the wall-repulsion nodes of every local particle block.
+   *
+   * The nodes that repel cell vertices (walls, and dense porous nodes, see
+   * PorousMedium::repulsiveNodes()) are taken from the bulk of every lattice
+   * block and exchanged in a flag field whose envelope is two layers wider
+   * than the lattice's (repellingNodes), so that every block knows them one
+   * layer beyond its lattice block, across periodic boundaries as well,
+   * whatever the lattice's own envelope holds. Each particle block then lists
+   * them (HemoCellParticleField::populateBoundaryParticles()). Collective;
+   * call it whenever walls or dense nodes change (PorousMedium does).
+   */
   void populateBoundaryParticles();
 
   /**
@@ -267,6 +278,11 @@ public:
   /// Place the periodic images of cells that cross a periodic boundary at
   /// load, see HemoCell::setPlaceCellsAcrossPeriodicBoundaries().
   bool placeCellsAcrossPeriodicBoundaries = false;
+
+  /// Wall repulsion: 1 at the nodes that repel cell vertices, of the domain
+  /// lattice [0] and of the pre-inlet lattice [1], with envelopes two layers
+  /// wider than the lattices' (populateBoundaryParticles()); owned here.
+  plb::MultiScalarField3D<int> * repellingNodes[2] = {0, 0};
 
   /// A cell type binds in the mode `tethered` (set by HemoCell::enableSolidifyMechanics()).
   bool tethering = false;
@@ -433,10 +449,6 @@ public:
 
   public:
     HemoSetParticles(std::vector<HemoCellParticle> & particles_) : particles(particles_) {}
-  };
-  class HemoPopulateBoundaryParticles : public HemoCellFunctional {
-    void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);
-    HemoPopulateBoundaryParticles * clone() const;
   };
   class HemoDeleteNonLocalParticles : public HemoCellFunctional {
     void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);

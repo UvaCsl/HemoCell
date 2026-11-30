@@ -129,8 +129,11 @@ void HemoCellParticleField::update_ppc() {
 
 void HemoCellParticleField::update_pg() {
   if (!this->atomicLattice) { return; }
+  // One layer of nodes around the lattice block, so that the repulsion of a
+  // particle anywhere in the block sees all partners within one node (the
+  // block holds particles further out, see deleteNonLocalParticles()).
   particleGrid.build(particles, this->atomicLattice->getLocation(), this->atomicLattice->getNx(),
-                     this->atomicLattice->getNy(), this->atomicLattice->getNz());
+                     this->atomicLattice->getNy(), this->atomicLattice->getNz(), 1);
   pg_up_to_date = true;
 }
 
@@ -783,36 +786,34 @@ void HemoCellParticleField::dropNonFiniteParticle(HemoCellParticle & particle, p
   particle.setTag(1);
 }
 
-void HemoCellParticleField::populateBoundaryParticles() {
-  // Walls, and with a porous medium dense nodes (solid fraction at or above
-  // its repulsion solid fraction) repel cells; listed where they touch
-  // nodes that do not.
-  const std::vector<char> * dense = cellFields->porousMedium && !cellFields->hemocell.partOfpreInlet
-                                        ? cellFields->porousMedium->repulsiveNodes(atomicBlockId)
-                                        : nullptr;
-  const plint ny = this->atomicLattice->getNy(), nz = this->atomicLattice->getNz();
-  auto repels = [this, dense, ny, nz](int x, int y, int z) {
-    return this->atomicLattice->get(x, y, z).getDynamics().isBoundary() || (dense && (*dense)[(x * ny + y) * nz + z]);
+void HemoCellParticleField::populateBoundaryParticles(const ScalarField3D<int> & repelling) {
+  // The nodes that repel (walls and dense porous nodes, HemoCellFields::populateBoundaryParticles())
+  // next to nodes that do not, from one layer beyond the lattice block on
+  // each side, so that every particle of the block sees every repelling node
+  // within one node of it.
+  boundaryParticles.clear();
+  const Dot3D lattice = atomicLattice->getLocation(), flags = repelling.getLocation();
+  // Offset of the flag field's local coordinates from the lattice's.
+  const plint ox = lattice.x - flags.x, oy = lattice.y - flags.y, oz = lattice.z - flags.z;
+  const plint nx = atomicLattice->getNx(), ny = atomicLattice->getNy(), nz = atomicLattice->getNz();
+  if (ox < 2 || oy < 2 || oz < 2 || repelling.getNx() < nx + ox + 2 || repelling.getNy() < ny + oy + 2 ||
+      repelling.getNz() < nz + oz + 2) {
+    fatal("(Repulsion) The repelling-node field does not reach two layers around the lattice block.");
+  }
+  auto repels = [&repelling, ox, oy, oz](plint x, plint y, plint z) {
+    return repelling.get(x + ox, y + oy, z + oz) != 0;
   };
-  for (int x = 0; x < this->atomicLattice->getNx() - 1; x++) {
-    for (int y = 0; y < this->atomicLattice->getNy() - 1; y++) {
-      for (int z = 0; z < this->atomicLattice->getNz() - 1; z++) {
-        if (repels(x, y, z)) {
-          for (int xx = x - 1; xx <= x + 1; xx++) {
-            if (xx < 0 || xx > this->atomicLattice->getNx() - 1) { continue; }
-            for (int yy = y - 1; yy <= y + 1; yy++) {
-              if (yy < 0 || yy > this->atomicLattice->getNy() - 1) { continue; }
-              for (int zz = z - 1; zz <= z + 1; zz++) {
-                if (zz < 0 || zz > this->atomicLattice->getNz() - 1) { continue; }
-                if (!repels(xx, yy, zz)) {
-                  boundaryParticles.push_back({x, y, z});
-                  goto end_inner_loop;
-                }
-              }
-            }
+  for (plint x = -1; x <= nx; x++) {
+    for (plint y = -1; y <= ny; y++) {
+      for (plint z = -1; z <= nz; z++) {
+        if (!repels(x, y, z)) { continue; }
+        bool nextToFree = false;
+        for (plint xx = x - 1; xx <= x + 1 && !nextToFree; xx++) {
+          for (plint yy = y - 1; yy <= y + 1 && !nextToFree; yy++) {
+            for (plint zz = z - 1; zz <= z + 1 && !nextToFree; zz++) { nextToFree = !repels(xx, yy, zz); }
           }
         }
-      end_inner_loop:;
+        if (nextToFree) { boundaryParticles.push_back(Dot3D(x, y, z)); }
       }
     }
   }
@@ -825,13 +826,16 @@ void HemoCellParticleField::applyBoundaryRepulsionForce(bool resetFirst) {
   }
   const T & br_cutoff = cellFields->boundaryRepulsionCutoff;
   const T & br_const = cellFields->boundaryRepulsionConstant;
+  // The grid covers the lattice block and its margin.
+  const plint m = particleGrid.getMargin();
+  const plint x1 = particleGrid.getNx() + m - 1, y1 = particleGrid.getNy() + m - 1, z1 = particleGrid.getNz() + m - 1;
   for (Dot3D & b_particle : boundaryParticles) {
-    for (int x = b_particle.x - 1; x <= b_particle.x + 1; x++) {
-      if (x < 0 || x > this->atomicLattice->getNx() - 1) { continue; }
-      for (int y = b_particle.y - 1; y <= b_particle.y + 1; y++) {
-        if (y < 0 || y > this->atomicLattice->getNy() - 1) { continue; }
-        for (int z = b_particle.z - 1; z <= b_particle.z + 1; z++) {
-          if (z < 0 || z > this->atomicLattice->getNz() - 1) { continue; }
+    for (plint x = b_particle.x - 1; x <= b_particle.x + 1; x++) {
+      if (x < -m || x > x1) { continue; }
+      for (plint y = b_particle.y - 1; y <= b_particle.y + 1; y++) {
+        if (y < -m || y > y1) { continue; }
+        for (plint z = b_particle.z - 1; z <= b_particle.z + 1; z++) {
+          if (z < -m || z > z1) { continue; }
           const unsigned int index = particleGrid.index(x, y, z);
           const unsigned int * const index_end = particleGrid.end(index);
           for (const unsigned int * i = particleGrid.begin(index); i != index_end; ++i) {

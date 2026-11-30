@@ -512,13 +512,9 @@ TEST(Tethering, InactiveAnchorsHoldNothing) {
 }
 
 // T6: a platelet that moves along the wall across a periodic boundary and
-// block boundaries takes the same path on every decomposition, is arrested
-// at the same step and leaves the same deposit. The paths agree as well as
-// those of the same platelet without adhesion do: to round-off where the
-// blocks are split in x (the periodic boundary x = 0 is a block boundary,
-// so is x = 12), to the difference that the wall repulsion alone causes
-// where they are split in y across the platelet (about 5e-5 of the domain
-// after 1000 steps; see known_limitations.rst, Repulsion).
+// block boundaries takes the same path on every decomposition, to round-off,
+// is arrested at the same step and leaves the same deposit; so does the same
+// platelet without adhesion (wall repulsion only).
 TEST(Tethering, SameRunOnEveryDecomposition) {
   struct Run {
     std::vector<T> positions;
@@ -573,14 +569,8 @@ TEST(Tethering, SameRunOnEveryDecomposition) {
     const Run otherFree = run(blocks.first, blocks.second, false, reference.boundAt - 1);
     ASSERT_EQ(otherFree.positions.size(), free.positions.size());
     const double withoutAdhesion = pipeflow_test::largestScaledDifference(free.positions, otherFree.positions, 3, 0, 3);
-    std::printf("%d x %d blocks: path difference %g with adhesion, %g without\n", blocks.first, blocks.second,
-                difference, withoutAdhesion);
-    if (blocks.second == 1) {
-      EXPECT_LE(withoutAdhesion, 1e-12);
-      EXPECT_LE(difference, 1e-12);
-    } else {
-      EXPECT_LE(difference, std::max(2 * withoutAdhesion, 1e-12));
-    }
+    EXPECT_LE(withoutAdhesion, 1e-12);
+    EXPECT_LE(difference, 1e-12);
   }
 }
 

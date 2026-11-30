@@ -1768,10 +1768,17 @@ continues to round-off, with the same arrest counters (D12).
     (envelope copies of vertices near a block's upper side miss the
     outermost layer of wall nodes, which `populateBoundaryParticles()` does
     not list; listing it reduced the difference twentyfold). It predates
-    the thrombus work; documented in known_limitations.rst, not changed.
-    T6 asserts that adhesion adds no decomposition dependence of its own
-    (round-off where the run without adhesion has round-off, at most twice
-    the difference without adhesion elsewhere).
+    the thrombus work. **Fixed afterwards** (CHANGELOG, "Repulsion
+    independent of the block decomposition"): the lattice's outermost
+    envelope layer across periodic boundaries held no walls either, and
+    copies on the outermost layer missed partners and walls one layer
+    beyond the lattice block; the wall nodes now come from a flag field
+    with a wider envelope and the particle grid has a margin of one layer.
+    T6 now asserts round-off on every decomposition (2e-15 to 3e-15).
+    Verified with unit and validation tests on 1 and 2 ranks, the unit
+    tests under the sanitize and debug presets on 1 and 2 ranks, the smoke
+    run with `--slow`, and `platelet_tethering` (30000 steps on 4 ranks;
+    the documented speeds, binding time and deposit still hold).
   * T7: red blood cells with a tethering platelet type without cells run
     bit for bit as without binding; a red blood cell on the binding wall
     next to a held platelet gets the wall repulsion only (to 1e-12), the
@@ -1833,7 +1840,7 @@ continues to round-off, with the same arrest counters (D12).
 * Open for the maintainer: (1) an implicit friction, if the slowing of D10
   is wanted; (2) whether the tether window should see the shear rate of the
   flow without the cell's own forces (e.g. evaluated away from vertices);
-  (3) the decomposition dependence of the wall repulsion (separate fix).
+  (3) the decomposition dependence of the wall repulsion: fixed afterwards.
 
 ---
 

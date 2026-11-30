@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <vector>
 
 // Validation of the porous medium (V1 to V9 of
@@ -430,7 +431,12 @@ TEST(PorousValidation, V8ConversionInARunningFlow) {
     EXPECT_LE(after, before + 2 * moving * std::sqrt(3.) + 1e-12);
 
     // Bounce-back on exactly the flagged nodes in bulk and envelope of every
-    // block, and the wall-repulsion list equal to one built from scratch.
+    // block, and the wall-repulsion lists equal to ones built from scratch.
+    std::map<plb::plint, std::vector<plb::Dot3D>> kept;
+    for (plb::plint bid : hemocell.cellfields->immersedParticles->getLocalInfo().getBlocks()) {
+      kept[bid] = hemocell.cellfields->immersedParticles->getComponent(bid).boundaryParticles;
+    }
+    hemocell.cellfields->populateBoundaryParticles(); // collective
     for (plb::plint bid : porous.clotWall().getLocalInfo().getBlocks()) {
       plb::BlockLattice3D<T, DESCRIPTOR> & block = hemocell.lattice->getComponent(bid);
       const plb::ScalarField3D<int> & flags = porous.clotWall().getComponent(bid);
@@ -444,10 +450,7 @@ TEST(PorousValidation, V8ConversionInARunningFlow) {
           }
         }
       }
-      hemo::HemoCellParticleField & particles = hemocell.cellfields->immersedParticles->getComponent(bid);
-      std::vector<plb::Dot3D> kept = particles.boundaryParticles;
-      particles.rebuildBoundaryParticles();
-      EXPECT_TRUE(kept == particles.boundaryParticles);
+      EXPECT_TRUE(kept[bid] == hemocell.cellfields->immersedParticles->getComponent(bid).boundaryParticles);
     }
     // A later decrease of the solid fraction leaves the walls.
     porous.setSolidFraction(dense, hemocell.lattice->getBoundingBox(), 0.);

@@ -270,7 +270,9 @@ public:
    * @brief Write the resistance of every node (bulk and envelope of every
    * local block) into the lattice from the solid fractions; 0 in wall nodes.
    * Call after exchangeEnvelopes() whenever solid fractions changed. Does not
-   * change lattice dynamics. Not collective (no communication).
+   * change lattice dynamics. Collective: with wall repulsion, the ranks agree
+   * whether the dense nodes changed and then rebuild the wall-repulsion lists
+   * (HemoCellFields::populateBoundaryParticles()).
    */
   void refreshResistance();
   /// Resistance alpha (lattice units, uncapped, may be +infinity) of a node with the solid fractions @p phi [numberOfComponents()].

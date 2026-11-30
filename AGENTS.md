@@ -299,7 +299,15 @@ Configuration conventions:
   owned particles from halo copies. Round a coordinate to its lattice node
   with `nearestNode()` (`core/particleGrid.h`), not `int(x + 0.5)`, which is
   one node too high for x < -0.5 (halo copies have negative local
-  coordinates). Preserve periodic cell-ID mapping and center-based ownership;
+  coordinates). Every block computes the repulsion (and adhesion) of the
+  envelope copies it holds and spreads their forces into its lattice
+  envelope, which streams into the bulk: a copy in the lattice block must get
+  the force its owner gets (`Repulsion.EnvelopeCopiesGetTheOwnersRepulsion`).
+  So the particle grid bins one layer beyond the lattice block, and the
+  wall-repulsion nodes come from a flag field exchanged with a wider envelope
+  (`HemoCellFields::populateBoundaryParticles()`, collective; rebuild it when
+  walls or dense nodes change), not from the lattice's envelope, whose outer
+  layer may lack walls. Preserve periodic cell-ID mapping and center-based ownership;
   avoid double-counting ghost cells in statistics. Particle envelopes must
   cover stretched cells and coupling support. A single rank run cannot
   establish communication correctness.
@@ -474,10 +482,8 @@ Match verification to the change:
   other caches of the porous medium (`PorousMedium::rebuildCaches()`). Tether
   marks are set by the owner of a vertex before the synchronisation of a
   binding step, and every block that holds a complete cell takes the same
-  arrest decision from them; keep it so. Cell paths on decompositions split
-  across a cell differ by what the wall repulsion alone causes there
-  (`known_limitations.rst`, Repulsion), which `Tethering.SameRunOnEveryDecomposition`
-  measures.
+  arrest decision from them; keep it so. Cell paths agree to round-off
+  between decompositions (`Tethering.SameRunOnEveryDecomposition`).
 - Scalar transport: `Scalars.*` and `ScalarValidation.*` (tests/validation/scalars)
   on 1 and 2 ranks; the validations prescribe the velocity on a frozen
   lattice (`prescribeVelocity()` in `tests/integration/scalar_setup.h`) and

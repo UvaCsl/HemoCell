@@ -29,6 +29,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "palabos3D.h"
 #include "palabos3D.hh"
 
+#include <algorithm>
 #include <cctype>
 #include <fstream>
 #include <cmath>
@@ -606,13 +607,15 @@ std::vector<bool> PorousMedium::applyClotWalls() {
 void PorousMedium::rebuildCaches(const std::vector<bool> & changed) {
   // The anchor nodes of transient binding follow the binding nodes and the walls.
   fields.rebuildAnchorNodes();
-  // The wall-repulsion node list is the other cache of wall nodes HemoCell
+  // The wall-repulsion node lists are the other cache of wall nodes HemoCell
   // keeps (IBM kernels, particle deletion and output test isBoundary()).
+  // Every block lists the repelling nodes one layer beyond its lattice block,
+  // so a change in one block reaches the lists of its neighbours: decided on
+  // all ranks together.
   if (!fields.hemocell.boundaryRepulsionEnabled) { return; }
-  const std::vector<plint> & blocks = clotWalls->getLocalInfo().getBlocks();
-  for (size_t i = 0; i < blocks.size(); i++) {
-    if (changed[i]) { fields.domain_immersedParticles->getComponent(blocks[i]).rebuildBoundaryParticles(); }
-  }
+  plint any = std::find(changed.begin(), changed.end(), true) != changed.end() ? 1 : 0;
+  plb::global::mpi().reduceAndBcast(any, MPI_MAX);
+  if (any) { fields.populateBoundaryParticles(); }
 }
 
 void PorousMedium::updateWalls() {

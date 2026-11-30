@@ -28,11 +28,15 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 namespace hemo {
 
 void ParticleGrid::build(const std::vector<HemoCellParticle> & particles, const plb::Dot3D & location, plint nx_,
-                         plint ny_, plint nz_) {
+                         plint ny_, plint nz_, plint margin_) {
   nx = nx_;
   ny = ny_;
   nz = nz_;
-  const unsigned int nNodes = nx * ny * nz;
+  margin = margin_;
+  gx = nx + 2 * margin;
+  gy = ny + 2 * margin;
+  gz = nz + 2 * margin;
+  const unsigned int nNodes = gx * gy * gz;
   const unsigned int nParticles = particles.size();
   const unsigned int notBinned = nNodes; // sentinel node index
 
@@ -46,7 +50,8 @@ void ParticleGrid::build(const std::vector<HemoCellParticle> & particles, const 
     const plint x = nearestNode(pos[0] - location.x);
     const plint y = nearestNode(pos[1] - location.y);
     const plint z = nearestNode(pos[2] - location.z);
-    if ((x >= 0) && (x < nx) && (y >= 0) && (y < ny) && (z >= 0) && (z < nz)) {
+    if ((x >= -margin) && (x < nx + margin) && (y >= -margin) && (y < ny + margin) && (z >= -margin) &&
+        (z < nz + margin)) {
       const unsigned int node = index(x, y, z);
       nodeOfParticle[i] = node;
       nodeStart[node]++;
@@ -115,34 +120,41 @@ inline void repulseWithinNode(std::vector<HemoCellParticle> & particles, const P
 
 void computePairRepulsion(std::vector<HemoCellParticle> & particles, const ParticleGrid & grid, const T r_const,
                           const T r_cutoff) {
-  const plint nx = grid.getNx();
-  const plint ny = grid.getNy();
-  const plint nz = grid.getNz();
+  const plint m = grid.getMargin();
+  const plint x0 = -m, y0 = -m, z0 = -m;
+  const plint x1 = grid.getNx() + m - 1, y1 = grid.getNy() + m - 1, z1 = grid.getNz() + m - 1;
 
   // Half-shell neighbour search: each node is paired with itself and with 13
-  // of its 26 neighbours, so every pair of nodes is visited once.
-  for (plint x = 0; x < nx - 1; x++) {
-    for (plint y = 0; y < ny - 1; y++) {
-      for (plint z = 0; z < nz - 1; z++) {
+  // of its 26 neighbours, so every pair of nodes is visited once. Every node
+  // of the grid is visited, the upper faces included.
+  for (plint x = x0; x <= x1; x++) {
+    for (plint y = y0; y <= y1; y++) {
+      for (plint z = z0; z <= z1; z++) {
         const unsigned int l_index = grid.index(x, y, z);
         if (grid.count(l_index) == 0) { continue; } // no pairs start here
 
         // (0,0,0)
         repulseWithinNode(particles, grid, l_index, r_const, r_cutoff);
         // (0,0,1) (0,1,0) (0,1,1)
-        repulseNodes(particles, grid, l_index, grid.index(x, y, z + 1), r_const, r_cutoff);
-        repulseNodes(particles, grid, l_index, grid.index(x, y + 1, z), r_const, r_cutoff);
-        repulseNodes(particles, grid, l_index, grid.index(x, y + 1, z + 1), r_const, r_cutoff);
+        if (z < z1) { repulseNodes(particles, grid, l_index, grid.index(x, y, z + 1), r_const, r_cutoff); }
+        if (y < y1) { repulseNodes(particles, grid, l_index, grid.index(x, y + 1, z), r_const, r_cutoff); }
+        if (y < y1 && z < z1) {
+          repulseNodes(particles, grid, l_index, grid.index(x, y + 1, z + 1), r_const, r_cutoff);
+        }
         // (1,-1..1,-1..1)
-        for (plint yy = y - 1; yy <= y + 1; yy++) {
-          if (yy < 0) { continue; }
-          for (plint zz = z - 1; zz <= z + 1; zz++) {
-            if (zz < 0) { continue; }
-            repulseNodes(particles, grid, l_index, grid.index(x + 1, yy, zz), r_const, r_cutoff);
+        if (x < x1) {
+          for (plint yy = y - 1; yy <= y + 1; yy++) {
+            if (yy < y0 || yy > y1) { continue; }
+            for (plint zz = z - 1; zz <= z + 1; zz++) {
+              if (zz < z0 || zz > z1) { continue; }
+              repulseNodes(particles, grid, l_index, grid.index(x + 1, yy, zz), r_const, r_cutoff);
+            }
           }
         }
         // (0,1,-1)
-        if (z > 0) { repulseNodes(particles, grid, l_index, grid.index(x, y + 1, z - 1), r_const, r_cutoff); }
+        if (z > z0 && y < y1) {
+          repulseNodes(particles, grid, l_index, grid.index(x, y + 1, z - 1), r_const, r_cutoff);
+        }
       }
     }
   }

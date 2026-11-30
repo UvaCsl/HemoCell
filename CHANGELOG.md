@@ -33,8 +33,41 @@ In this changelog, we consider the following classes of changes:
     decompositions, restart with the counters, only tethering types) and
     `TetheringValidation.*` (pinned and moving platelets, friction).
   * Known limitations: the friction is weak within its stability bound; the
-    tether window sees the shear the held cell drives; wall repulsion depends
-    slightly on the block decomposition (found with these tests, not changed).
+    tether window sees the shear the held cell drives.
+* Repulsion independent of the block decomposition (found with the transient
+  binding tests)
+  * Every block computes the repulsion of the envelope copies of vertices it
+    holds, and their forces reach its lattice envelope, which streams into the
+    bulk. Copies near the edge of a block missed wall nodes and partners: the
+    wall-repulsion list left out the outermost envelope layer on the upper
+    sides of a block, the lattice's outermost envelope layer across periodic
+    boundaries holds no walls (it is not communicated after
+    `initializeCellfield()`), and the particle grid ended at the lattice
+    block. A platelet resting on a wall across a block boundary moved by up to
+    5e-5 of the domain differently on two blocks than on one after 2500
+    steps.
+  * The wall-repulsion nodes now come from a flag field of the domain (and
+    pre-inlet) lattice, filled from the bulk and exchanged with an envelope
+    two layers wider than the lattice's
+    (`HemoCellFields::populateBoundaryParticles()`, collective), and reach one
+    layer beyond the lattice block; the particle grid bins one layer beyond
+    it, and cell-cell repulsion visits every node of the grid. The forces of
+    the vertices a block owns are unchanged, except next to the outermost
+    envelope layer across a periodic boundary, whose missing walls made wall
+    nodes inside a thick wall count as surface nodes; the forces of copies
+    near block and periodic boundaries change. `pipeflow` (no
+    repulsion), `thrombus_example` (wall repulsion; checkpoints) and
+    `pipeflow_wbc` (cell-cell repulsion; output) give identical results
+    before and after on 1 and 2 ranks; the change shows where a cell near a
+    wall or another cell straddles a block boundary. No measurable cost.
+  * `PorousMedium::refreshResistance()` is collective with wall repulsion
+    (one reduction; the lists are rebuilt when walls or dense nodes changed).
+    `HemoCellParticleField::populateBoundaryParticles()` takes the flag field;
+    `rebuildBoundaryParticles()` is gone (use the collective
+    `HemoCellFields::populateBoundaryParticles()`).
+  * Tests `Repulsion.EnvelopeCopiesGetTheOwnersRepulsion`, the grid with a
+    margin (`ParticleGrid.*`); `Tethering.SameRunOnEveryDecomposition` now
+    asserts round-off on every decomposition.
 * Thrombus example (work package 5 of `doc/plans/thrombus_porosity_scalars_plan.md`;
   see `doc/user_guide/cases/thrombus_example.rst`)
   * `cases/thrombus_example`: platelets binding to an injury patch in shear
