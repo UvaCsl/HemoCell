@@ -25,6 +25,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "hemoCellParticleField.h"
 #include "hemocell.h"
 
+#include <cstring>
+
 using namespace std;
 using namespace plb;
 
@@ -137,18 +139,18 @@ void HemoCellParticleDataTransfer::receive(plb::Box3D domain, std::vector<NoInit
   hemo::Array<T, 3> realAbsoluteOffset({(T)absoluteOffset.x, (T)absoluteOffset.y, (T)absoluteOffset.z});
   unsigned int posInBuffer = 0;
   unsigned int size = buffer.size();
-  HemoCellParticle::serializeValues_t * newParticle;
-  ;
   while (posInBuffer < size) {
-    // 1. Generate dynamics object, and unserialize dynamic data.
-    newParticle = (HemoCellParticle::serializeValues_t *)&buffer[posInBuffer];
+    // Shift a copy: syncEnvelopes() unpacks one message once per overlap with
+    // its sender, each time with that overlap's offset. Shifting the message
+    // itself added the offsets up, and particles of cells across a periodic
+    // boundary did not arrive (their cells were deleted as broken).
+    HemoCellParticle::serializeValues_t newParticle;
+    // serializeValues_t is trivially copyable (checked in hemoCellParticle.h).
+    std::memcpy(static_cast<void *>(&newParticle), &buffer[posInBuffer], sizeof(HemoCellParticle::serializeValues_t));
     posInBuffer += sizeof(HemoCellParticle::serializeValues_t);
-    //Edit in buffer, but it is not used again anyway
-    newParticle->position += realAbsoluteOffset;
-
-    newParticle->cellId += offset;
-
-    particleField->addParticle(*newParticle);
+    newParticle.position += realAbsoluteOffset;
+    newParticle.cellId += offset;
+    particleField->addParticle(newParticle);
   }
 
   global.statistics.getCurrent().stop();

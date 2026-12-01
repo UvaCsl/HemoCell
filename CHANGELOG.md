@@ -68,6 +68,28 @@ In this changelog, we consider the following classes of changes:
   * Tests `Repulsion.EnvelopeCopiesGetTheOwnersRepulsion`, the grid with a
     margin (`ParticleGrid.*`); `Tethering.SameRunOnEveryDecomposition` now
     asserts round-off on every decomposition.
+* Cells across periodic boundaries kept complete on several ranks (found with
+  `cases/thrombus_channel`)
+  * The whole-cell exchange of `syncEnvelopes()` sends one reply per partner
+    rank and unpacks it once per overlap with that rank, each time shifted by
+    the overlap's offset. `HemoCellParticleDataTransfer::receive()` shifted
+    the reply itself, so the offsets of several overlaps with one rank (two
+    blocks along a periodic axis of a domain periodic along another axis as
+    well) added up: vertices of cells across a periodic boundary that lie
+    beyond the regular envelope (3 nodes) did not arrive, and their cells were
+    deleted as broken (with `<cellsDeletedInfo>` reported as "Particle deleted
+    from local domain"). Envelope copies of incomplete cells also got no
+    membrane force, which reached the lattice envelope. It now shifts a copy.
+    In `cases/thrombus_channel` 5 of 232 red blood cells were deleted at the
+    first step on 2 ranks, 6 on 8 ranks, and more while they crossed the
+    boundaries. `examples/parallelplanes` after 1000 steps: velocity on 8
+    ranks within 1e-7 of 2 ranks (of its largest value; 2.8e-5 before).
+    Domains periodic along one axis only (`pipeflow`) and
+    `cases/platelet_tethering` are unchanged bit for bit, `thrombus_example`
+    changes at round-off (as between 1 and 4 ranks).
+  * Tests `ParticleTransfer.ShiftedReceiveLeavesTheMessageUnchanged`,
+    `ParticleTransfer.CellAcrossPeriodicBoundaryStaysCompleteOnTwoBlocks`
+    (fails on 2 ranks before the fix).
 * Thrombus example (work package 5 of `doc/plans/thrombus_porosity_scalars_plan.md`;
   see `doc/user_guide/cases/thrombus_example.rst`)
   * `cases/thrombus_example`: platelets binding to an injury patch in shear

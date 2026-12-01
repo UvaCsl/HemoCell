@@ -751,7 +751,10 @@ void HemoCellFields::syncEnvelopes() {
       if (MPI_SUCCESS != MPI_Wait(&recv_reqs[i], &status)) {
         fatal("(syncEnvelopes) MPI_Wait failed with error ", status.MPI_ERROR, ".");
       }
-      //Get Offsets and Destinations
+      // The reply holds the requested cells for all overlaps with its sender;
+      // it is unpacked once per overlap, shifted by that overlap's offset
+      // (receive() shifts copies, the reply stays as received). Particles
+      // that land outside the receiving block's particle field are dropped.
       for (CommunicationInfo3D const * info : recv_infos[recv_procs_v[i]]) {
         HemoCellParticleField & toBlock = immersedParticles->getComponent(info->toBlockId);
         toBlock.getDataTransfer().receive(info->toDomain, recvBuffers[i], info->absoluteOffset);

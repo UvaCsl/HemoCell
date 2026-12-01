@@ -1,5 +1,6 @@
 #include "gtest/gtest.h"
 #include "pipeflow_setup.h"
+#include "binding_setup.h"
 #include "cellInfo.h"
 #include "parallelism/mpiManager.h"
 
@@ -7,6 +8,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <set>
@@ -154,4 +156,84 @@ TEST(CellLoading, CellsCrossingPeriodicAndBlockBoundariesAreConserved) {
   EXPECT_EQ(result.distinctCellsAfterSteps, 2);
   EXPECT_EQ(result.homeImagesWithShiftedId, 1); // the first cell crossed x = L
   EXPECT_LT(result.volumeErrorAfterSteps, 0.01);
+}
+
+// The whole-cell exchange of syncEnvelopes() sends one reply per partner rank
+// and unpacks it once per overlap with that rank, each time shifted by the
+// overlap's offset; receive() must leave the reply as it is. It shifted the
+// reply itself, so the offsets added up.
+TEST(ParticleTransfer, ShiftedReceiveLeavesTheMessageUnchanged) {
+  const binding_test::Channel channel = {16, 16, 12, true};
+  binding_test::Options options;
+  options.noPorousMedium = true;
+  options.binding_enabled = false;
+  options.wallSites = false;
+  options.plateletType = true; // a cell type, no cells
+  char * args[] = {(char *)"test", NULL};
+  hemo::HemoCell hemocell(binding_test::bindingConfig(options), 0, args, hemo::HemoCell::MPIHandle::External);
+  const binding_test::BindingChannel setup = binding_test::setupBinding(hemocell, channel, options);
+  hemocell.loadParticles();
+  const std::vector<plb::plint> & blocks = hemocell.cellfields->immersedParticles->getLocalInfo().getBlocks();
+  ASSERT_FALSE(blocks.empty());
+  hemo::HemoCellParticleField & block = hemocell.cellfields->immersedParticles->getComponent(blocks[0]);
+  const plb::Box3D & bulk = block.localDomain;
+  const plb::Dot3D location = block.getLocation();
+  // A vertex one node beyond the periodic boundary x = 0 seen from x = nx:
+  // shifted by -nx it lands one node inside this block.
+  hemo::HemoCellParticle::serializeValues_t sv =
+      hemo::HemoCellParticle(
+          hemo::Array<T, 3>({T(bulk.x0 + location.x + channel.nx + 1), T((bulk.y0 + bulk.y1) / 2 + location.y),
+                             T((bulk.z0 + bulk.z1) / 2 + location.z)}),
+          7, 0, 0)
+          .sv;
+  std::vector<hemo::NoInitChar> message(sizeof(sv));
+  for (size_t i = 0; i < sizeof(sv); i++) { message[i].value = reinterpret_cast<const char *>(&sv)[i]; }
+  const std::vector<hemo::NoInitChar> sent = message;
+  const size_t before = block.particles.size();
+  block.getDataTransfer().receive(bulk, message, plb::Dot3D(-channel.nx, 0, 0));
+  EXPECT_EQ(std::memcmp(message.data(), sent.data(), message.size()), 0);
+  ASSERT_EQ(block.particles.size(), before + 1);
+  const hemo::HemoCellParticle & received = block.particles.back();
+  EXPECT_EQ(received.sv.position[0], sv.position[0] - channel.nx);
+  EXPECT_EQ(received.sv.position[1], sv.position[1]);
+  // One crossing in -x: the ID of the image one domain length further on.
+  EXPECT_EQ(received.sv.cellId, sv.cellId - plb::plint(hemocell.cellfields->number_of_cells));
+  (void)setup;
+}
+
+// The consequence: in a channel periodic in x and y split into two blocks
+// along x, the two blocks share overlaps with several offsets (along x,
+// along y, both), and the vertices of a cell across the periodic boundary
+// x = 0 that lie beyond the regular envelope (3 nodes) did not reach the
+// other rank: the cell was deleted as broken at the first step. A red blood
+// cell of cases/thrombus_channel, where it showed (as 5 of 232 cells on 2
+// ranks); on 1 rank both blocks are local and the reply is not used.
+TEST(ParticleTransfer, CellAcrossPeriodicBoundaryStaysCompleteOnTwoBlocks) {
+  const binding_test::Channel channel = {64, 60, 24, true};
+  binding_test::Options options;
+  options.noPorousMedium = true;
+  options.binding_enabled = false;
+  options.wallSites = false;
+  options.blocks[0] = 2;
+  options.blocks[1] = 1;
+  options.blocks[2] = 1;
+  options.particleEnvelope = 25; // more than the diameter of a red blood cell
+  options.reportDeletedCells = true;
+  // [micrometre, degrees]; push_back: assigning a one-element list gives a
+  // false -Warray-bounds with the sanitizers (GCC 13).
+  options.rbcs.push_back(binding_test::Placement{30.8783072, 20.2545679, 6.0, -64.8789218, 68.3856305, 11.8743124});
+  char * args[] = {(char *)"test", NULL};
+  hemo::HemoCell hemocell(binding_test::bindingConfig(options), 0, args, hemo::HemoCell::MPIHandle::External);
+  const binding_test::BindingChannel setup = binding_test::setupBinding(hemocell, channel, options);
+  hemocell.loadParticles();
+  ASSERT_EQ(hemo::CellInformationFunctionals::getTotalNumberOfCells(&hemocell), 1);
+  binding_test::step(hemocell, setup, 10);
+  EXPECT_EQ(hemo::CellInformationFunctionals::getTotalNumberOfCells(&hemocell), 1);
+  // The cell, assembled from its images, has its reference volume.
+  T volumeError = -1;
+  std::vector<long> ids;
+  measureCells(hemocell, setup.rbc, volumeError, ids);
+  EXPECT_EQ(ids.size(), 1u);
+  EXPECT_GE(volumeError, 0); // measured
+  EXPECT_LT(volumeError, 0.01);
 }
