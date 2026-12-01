@@ -159,7 +159,7 @@ different one (fatal).
 | `helper/` | Arrays/geometry, mesh generation/metrics, cell/fluid/particle statistics, local shear rate (`shearRate.h`), voxelization, stretching, pre-inlets, load balancing, profiling and optional physics helpers |
 | `io/` | Initial positions, HDF5 fields, CSV summaries and output field extraction |
 | `examples/` | User-facing simulation drivers and their XML, position and geometry inputs |
-| `cases/` | Research cases, including experimental or incompletely validated features; validate before treating them as reference behavior. `cases/thrombus_example` uses every part of the thrombus model, `cases/platelet_tethering` transient binding (illustrative parameters) |
+| `cases/` | Research cases, including experimental or incompletely validated features; validate before treating them as reference behavior. `cases/thrombus_example` uses every part of the thrombus model, `cases/platelet_tethering` transient binding, `cases/thrombus_channel` all of them with red blood cells (illustrative parameters) |
 | `tests/` | GoogleTest runner, validation cases and performance-related inputs |
 | `tools/` | Standalone `packCells`, cell material templates/tester and position conversion tools |
 | `scripts/` | Postprocessing, analysis, cluster environments and batch templates (Python 3); `scripts/ci/` holds the driver smoke run |

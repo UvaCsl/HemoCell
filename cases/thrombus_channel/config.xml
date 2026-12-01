@@ -1,0 +1,116 @@
+<?xml version="1.0" ?>
+<!-- Thrombus formation in a channel (README.md): blood flows between two
+     parallel walls past an injured patch of the bottom wall; platelets are
+     tethered and bind, thrombin turns fibrinogen into fibrin, the deposit
+     becomes clot walls. All parameters of the injury, the binding, the porous
+     medium, the scalars and the reactions are illustrative, not calibrated:
+     the rates are accelerated by orders of magnitude so that the stages play
+     out within milliseconds of simulated time. -->
+<hemocell>
+
+<verbose>
+    <cellsDeletedInfo>1</cellsDeletedInfo> <!-- report deleted cells -->
+</verbose>
+
+<parameters>
+    <outputDirectory>output</outputDirectory>
+    <logDirectory>log</logDirectory>
+    <logFile>logfile</logFile>
+    <enableSolidifyMechanics>1</enableSolidifyMechanics> <!-- platelets bind (PLT.xml, mode tethered) -->
+    <wallShearRate>1000</wallShearRate> <!-- [1/s] of plasma at the walls; sets the driving body force -->
+</parameters>
+
+<ibm>
+    <stepMaterialEvery> 20 </stepMaterialEvery> <!-- fluid steps per material update of the red blood cells -->
+    <stepPlateletMaterialEvery> 5 </stepPlateletMaterialEvery> <!-- fluid steps per material update of the platelets -->
+    <stepParticleEvery> 5 </stepParticleEvery> <!-- fluid steps per particle velocity update, wall repulsion and adhesion, and binding step -->
+</ibm>
+
+<domain>
+    <nx> 200 </nx> <!-- lattice nodes along the flow (x, periodic): 100 micrometres -->
+    <ny> 60 </ny> <!-- lattice nodes across the flow (y, periodic): 30 micrometres -->
+    <nz> 62 </nz> <!-- lattice nodes between the walls (z): bounce-back walls at z = 0 and z = nz - 1, 30 micrometres apart -->
+    <fluidEnvelope> 2 </fluidEnvelope> <!-- at least 2 for transient binding -->
+    <rhoP> 1025 </rhoP> <!-- density of plasma [kg/m^3] -->
+    <nuP> 1.1e-6 </nuP> <!-- kinematic viscosity of plasma [m^2/s] -->
+    <dx> 5e-7 </dx> <!-- [m] -->
+    <dt> -1 </dt> <!-- negative: tau = 1 and dt = 3.79e-8 s from nuP and dx -->
+    <kBT> 4.100531391e-21 </kBT> <!-- [J] at 300 K -->
+    <particleEnvelope> 25 </particleEnvelope> <!-- at least the diameter of a red blood cell (16 lattice spacings) -->
+    <kRep> 5.0 </kRep> <!-- wall repulsion: force at the cutoff [pN] -->
+    <BRepCutoff> 0.7 </BRepCutoff> <!-- wall repulsion cutoff [micrometre] -->
+</domain>
+
+<injury> <!-- read by thrombus_channel.cpp: the patch of the bottom wall that platelets are tethered to and that releases thrombin -->
+    <xMin> 58 </xMin> <xMax> 78 </xMax> <!-- [micrometre]; just downstream of platelets that RBC.pos and PLT.pos place flat on the wall -->
+    <yMin> 5 </yMin> <yMax> 25 </yMax> <!-- [micrometre] -->
+    <thrombinFlux> 5e-9 </thrombinFlux> <!-- [mol/(m^2 s)] into the fluid through the patch -->
+</injury>
+
+<porousMedium>
+    <bindingSolidFraction> 0.5 </bindingSolidFraction> <!-- deposits of bound platelets (0.6, PLT.xml) tether further platelets -->
+    <repulsionSolidFraction> 0.5 </repulsionSolidFraction> <!-- and repel cells as walls do -->
+    <component>
+        <name> platelet </name> <!-- deposited by bound platelets -->
+        <permeabilityLaw> kozenyCarman </permeabilityLaw>
+        <diameter> 2e-6 </diameter> <!-- [m]; resistance 11 at solid fraction 0.6 -->
+        <bindsPlatelets> 1 </bindsPlatelets>
+    </component>
+    <component>
+        <name> fibrin </name> <!-- formed by the deposition rule below -->
+        <permeabilityLaw> davies </permeabilityLaw>
+        <fibreRadius> 2.5e-8 </fibreRadius> <!-- [m]; resistance 1240 at solid fraction 0.4: such nodes become clot walls -->
+    </component>
+</porousMedium>
+
+<scalars>
+    <stepEvery> 10 </stepEvery> <!-- fluid steps per scalar step -->
+    <species>
+        <name> thrombin </name>
+        <diffusivity> 5e-11 </diffusivity> <!-- [m^2/s], of the order of a protein in plasma -->
+    </species>
+    <species>
+        <name> fibrinogen </name>
+        <diffusivity> 2e-11 </diffusivity> <!-- [m^2/s] -->
+        <initial> 9e-3 </initial> <!-- [mol/m^3], 9 micromolar as in plasma -->
+    </species>
+    <species>
+        <name> fibrinMonomer </name> <!-- fibrin monomer, formed from fibrinogen by thrombin -->
+        <diffusivity> 2e-11 </diffusivity> <!-- [m^2/s] -->
+    </species>
+</scalars>
+
+<reactions> <!-- every <scalars><stepEvery> fluid steps; concentrations in mol/m^3 -->
+    <rule> <!-- bound platelets generate thrombin on their surface -->
+        <type> release </type> <species> thrombin </species> <component> platelet </component>
+        <rate> 0.2 </rate> <!-- [mol/(m^3 s)] at solid fraction 1 -->
+    </rule>
+    <rule> <!-- inhibition (antithrombin) -->
+        <type> decay </type> <species> thrombin </species> <rate> 200 </rate> <!-- [1/s] -->
+    </rule>
+    <rule> <!-- thrombin cleaves fibrinogen into fibrin monomer -->
+        <type> conversion </type> <from> fibrinogen </from> <to> fibrinMonomer </to>
+        <rate> 100 </rate> <!-- [1/s] at full gate -->
+        <gate> hill </gate> <species> thrombin </species>
+        <halfSaturation> 2e-4 </halfSaturation> <hillExponent> 2 </hillExponent> <!-- [mol/m^3]: open in deposits, nearly closed over the bare patch -->
+    </rule>
+    <rule> <!-- monomer that does not polymerise nearby is lost -->
+        <type> decay </type> <species> fibrinMonomer </species> <rate> 100 </rate> <!-- [1/s] -->
+    </rule>
+    <rule> <!-- monomer polymerises into fibrin at low shear, and is used up -->
+        <type> deposition </type> <component> fibrin </component>
+        <rate> 2000 </rate> <!-- [1/s] -->
+        <phiMax> 0.4 </phiMax> <!-- with a platelet deposit (0.6) a node is full -->
+        <gate> step </gate> <species> fibrinMonomer </species> <threshold> 2e-4 </threshold> <!-- [mol/m^3] -->
+        <shearMax> 200 </shearMax> <!-- [1/s] -->
+        <consumption> 5e-3 </consumption> <!-- [mol/m^3 of monomer per unit of solid fraction] -->
+    </rule>
+</reactions>
+
+<sim>
+    <tmax> 400000 </tmax> <!-- iterations (15.2 ms) -->
+    <tmeas> 1000 </tmeas> <!-- iterations between outputs (0.038 ms) -->
+    <tcheckpoint> 50000 </tcheckpoint> <!-- iterations between checkpoints -->
+</sim>
+
+</hemocell>

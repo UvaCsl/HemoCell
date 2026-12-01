@@ -25,7 +25,8 @@ platelet binding, the porous medium, passive scalars and reaction rules in one
 small run, with illustrative parameters.
 :ref:`cases/platelet_tethering:Tethered platelets in shear flow` shows
 transient binding: a platelet held by tethers slows down and binds, another
-moves on.
+moves on. :ref:`cases/thrombus_channel:Thrombus formation in a channel` puts
+them together with red blood cells in a longer run, with output for a movie.
 
 .. toctree::
    :maxdepth: 1
@@ -39,4 +40,5 @@ moves on.
    cases/capillary_flow.rst
    cases/thrombus_example.rst
    cases/platelet_tethering.rst
+   cases/thrombus_channel.rst
    cases/more_examples.rst

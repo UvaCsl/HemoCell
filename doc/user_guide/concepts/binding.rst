@@ -282,6 +282,15 @@ Measured in the tests (``tests/integration/test_tethering.cpp``,
   the wall nodes; with a larger ``r_t`` vertices further out are pulled in
   without counter-force and the cell flattens against the wall. With a
   smaller one the repulsion lifts the cell out of range before it is held.
+  Platelets that arrive with the flow ride higher than a platelet placed on
+  the wall: in ``cases/thrombus_channel`` red blood cells push them against
+  the repulsion (cutoff 0.7 µm), and their lowest vertices slide 0.1 to
+  0.2 µm above the anchor plane. With ``r_t`` = 0.25 µm they held 1 or 2
+  vertices at a time and were not tethered; the case uses 0.35 µm, and a
+  held platelet flattens a little.
+* Scale ``<arrestSpeed>`` with the speed of free cells along the wall, which
+  is proportional to the shear rate: below it, and above the speed of a held
+  cell.
 * ``k_t`` has to exceed the repulsion at the anchor plane (``k_rep r_c / dx``
   in force units) to hold vertices. With the values above the near side of a
   platelet rests about 0.05 lattice spacings above the anchors, about 10 of
@@ -310,4 +319,7 @@ Output
 
 :ref:`cases/platelet_tethering:Tethered platelets in shear flow`
 (``cases/platelet_tethering``) shows a platelet that is held, slows down and
-binds next to one that moves on.
+binds next to one that moves on;
+:ref:`cases/thrombus_channel:Thrombus formation in a channel`
+(``cases/thrombus_channel``) tethers platelets among red blood cells to a
+patch and to the deposits of bound platelets.

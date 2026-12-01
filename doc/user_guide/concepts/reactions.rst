@@ -167,7 +167,10 @@ again, after the same set-up as the original run.
 
 :ref:`cases/thrombus_example:Thrombus formation on an injury patch`
 (``cases/thrombus_example``) uses release, decay and deposition rules together
-with binding platelets and clot walls.
+with binding platelets and clot walls;
+:ref:`cases/thrombus_channel:Thrombus formation in a channel`
+(``cases/thrombus_channel``) adds a conversion (fibrinogen to fibrin monomer)
+and a deposition that consumes the monomer.
 
 Validation
 ----------

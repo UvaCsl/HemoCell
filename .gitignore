@@ -63,6 +63,7 @@ rules.ninja
 /cases/stretchMalaria/stretchMalaria
 /cases/thrombus_example/thrombus_example
 /cases/platelet_tethering/platelet_tethering
+/cases/thrombus_channel/thrombus_channel
 /cases/unbounded/unbounded
 /cases/vasoconstriction_pipe/vasoconstriction_pipe
 # packCells binary and generated positions: see tools/packCells/.gitignore.

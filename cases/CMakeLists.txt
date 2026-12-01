@@ -31,6 +31,7 @@ set(HEMOCELL_CASES
   "stretchMalaria"
   "thrombus_example"
   "platelet_tethering"
+  "thrombus_channel"
   "unbounded"
   "vasoconstriction_pipe"
 )

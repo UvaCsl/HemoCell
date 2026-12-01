@@ -8,6 +8,21 @@ In this changelog, we consider the following classes of changes:
 
 3.0 (unreleased)
 ----------------
+* Thrombus formation in a channel (see `doc/user_guide/cases/thrombus_channel.rst`)
+  * `cases/thrombus_channel`: red blood cells and platelets in plane
+    Poiseuille flow (wall shear rate 1000 1/s) past an injury patch.
+    Platelets are tethered to the patch and to the deposits of bound
+    platelets (mode `tethered`) and bind; thrombin comes from the patch and
+    the bound platelets and converts fibrinogen into fibrin monomer, which
+    forms fibrin at low shear; dense nodes become clot walls. 15 ms with
+    output every 0.038 ms, for a movie; parameters illustrative, not
+    calibrated. A run on 8 ranks (4 hours) binds 5 platelets and forms
+    3.5e-18 m^3 of fibrin and 32 clot wall nodes. Runs in the driver smoke
+    run.
+  * Platelets that arrive with the flow ride 0.1 to 0.2 µm above the anchor
+    plane and were not tethered with a tether range of dx / 2; the case uses
+    0.35 µm and an arrest speed scaled to its shear rate (user guide,
+    "Choosing the settings" of transient binding).
 * Transient binding (work package 6 of `doc/plans/thrombus_porosity_scalars_plan.md`;
   see `doc/user_guide/concepts/binding.rst`, "Transient binding")
   * Binding mode `tethered` per cell type (`<Binding><mode>` in the cell XML;
