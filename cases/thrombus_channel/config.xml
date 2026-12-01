@@ -108,7 +108,7 @@
 </reactions>
 
 <sim>
-    <tmax> 400000 </tmax> <!-- iterations (15.2 ms) -->
+    <tmax> 1200000 </tmax> <!-- iterations (45.5 ms) -->
     <tmeas> 1000 </tmeas> <!-- iterations between outputs (0.038 ms) -->
     <tcheckpoint> 50000 </tcheckpoint> <!-- iterations between checkpoints -->
 </sim>

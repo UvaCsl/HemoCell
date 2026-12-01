@@ -17,7 +17,7 @@ walls.
 
    The parameters are illustrative, not calibrated. The rate constants, the
    thrombin flux, the tethers and the arrest are chosen so that every stage
-   shows within 15 ms of simulated time, which accelerates the biochemistry
+   shows within 15 ms of the 45 ms run, which accelerates the biochemistry
    by orders of magnitude compared with clot growth in vivo. The platelets
    start next to the wall, placed by the packing. The case shows how the
    parts work together; it does not predict clot growth.
@@ -118,18 +118,25 @@ Running
    # restart from the last checkpoint (every 50000 steps)
    mpirun -n 8 ./thrombus_channel output/checkpoint/checkpoint.xml
 
-On 8 ranks of an Intel Core Ultra 9 285K the run takes 4 hours (0.036 s
-per step). It writes 13 GB of output (32 MB per output step) and a 405 MB
-checkpoint. A restart reads the configuration from
+The run covers 45 ms (``<sim><tmax>`` 1200000). On 8 ranks of an Intel
+Core Ultra 9 285K it takes about 13 hours (0.036 to 0.040 s per step) and
+writes 40 GB of output (32 MB per output step, 1201 steps) and a 405 MB
+checkpoint. For a shorter run, lower ``<tmax>`` in ``config.xml``: at
+400000 (15 ms, 4 hours), five platelets have bound and the first clot walls
+have formed. A restart reads the configuration from
 ``output/checkpoint/checkpoint.xml``; raise ``<sim><tmax>`` there to continue
-the run.
+the run. A restart writes into the same ``output/`` directory and appends to
+``csv/bound_cells.csv`` and to the ``.xmf`` collections.
 
 What to expect
 ==============
 
-A run with the shipped files on 8 ranks gave:
+A run on 8 ranks gave the results below. It stopped at 15 ms and was
+continued from its checkpoint. A run straight through agrees with it to
+round-off at first, but differences grow among the cells, so individual
+events can come at other times or places.
 
-.. list-table:: Events of the shipped run
+.. list-table:: Events of the run
    :header-rows: 1
    :widths: 20 80
 
@@ -152,25 +159,42 @@ A run with the shipped files on 8 ranks gave:
      - A platelet is tethered by a deposit alone, on top of the bound ones.
    * - 14.4 ms
      - A fifth platelet binds, held by the patch and by a deposit.
+   * - 17.2 and 18.3 ms
+     - Two platelets bind on top of the deposits, 3 µm above the wall.
+   * - 32.3 ms
+     - A platelet binds against the downstream side of the aggregate.
+   * - 34.4 ms
+     - A platelet binds on top of the aggregate.
+   * - 43.5 ms
+     - A platelet binds on its own at the downstream end of the patch
+       (x 76 µm).
 
-At the end (15.2 ms) the thrombus is a mound about 3.5 µm long, 13 µm wide
-and 2.5 µm high at the upstream edge of the patch (x 57 to 60.5 µm, y 6.5 to
-19.5 µm). It holds 5 bound platelets (9.2e-18 m\ :sup:`3` of platelet
-material, solid fraction 0.6 in 123 nodes) and 3.5e-18 m\ :sup:`3` of
-fibrin in and around the deposits. It also has 32 clot wall nodes: 24 are in
-the platelet deposits, where fibrin raised the resistance, and 8 are fibrin
-at 0.4 between the deposits and the wall. One platelet is tethered on top of
-the deposits, and 55 are free.
+At 15 ms the aggregate is a mound about 3.5 µm long, 13 µm wide and 2.5 µm
+high at the upstream edge of the patch. It holds 5 platelets on the wall
+(9.2e-18 m\ :sup:`3` of platelet material, solid fraction 0.6),
+3.5e-18 m\ :sup:`3` of fibrin and 32 clot wall nodes. At 45.5 ms it is
+about 5.5 µm long (x 56.5 to 62 µm), 13.5 µm wide (y 6.5 to 20 µm) and
+3.5 µm high, and it holds 9 platelets in two layers; the tenth lies on its
+own. There is 1.8e-17 m\ :sup:`3` of platelet material and
+2.1e-17 m\ :sup:`3` of fibrin. 351 clot wall nodes (4.4e-17 m\ :sup:`3`)
+fill most of the aggregate: platelet deposits where fibrin raised the
+resistance, and fibrin at 0.4 between the deposits and the wall.
 
-The fibrin volume grows steadily: 1e-19 m\ :sup:`3` at 5.7 ms,
-9e-19 m\ :sup:`3` at 9.5 ms and 3.5e-18 m\ :sup:`3` at 15.2 ms. Fibrin
-forms only near the deposits. There, thrombin reaches
-3.1e-4 mol/m\ :sup:`3` and fibrin monomer 1.7e-3 mol/m\ :sup:`3`, and
-fibrinogen falls to 5.7e-3 mol/m\ :sup:`3`. Over the bare patch, thrombin
-stays below 3e-5 mol/m\ :sup:`3` and monomer below 1e-4 mol/m\ :sup:`3`,
-which is under the deposition threshold. In the first 3 ms the cells slow
-the flow to 0.61 of the cell-free channel, and it then rises slowly to 0.65.
-The binding events leave no visible trace in the mean velocity. All 232 red
+Fibrin forms only near the deposits. There, thrombin reaches
+3.3e-4 mol/m\ :sup:`3` and fibrin monomer 2e-3 mol/m\ :sup:`3`, and
+fibrinogen falls to 2.9e-3 mol/m\ :sup:`3` by 45 ms. Over the bare patch,
+thrombin stays at about 3e-5 mol/m\ :sup:`3` and monomer below the
+deposition threshold of 2e-4 mol/m\ :sup:`3`. The fibrin volume grows
+faster as the deposits grow: 1e-19 m\ :sup:`3` at 5.7 ms,
+9e-19 m\ :sup:`3` at 9.5 ms and 3.5e-18 m\ :sup:`3` at 15 ms. After that
+it grows at a nearly constant 6e-19 m\ :sup:`3` per ms, and the clot walls
+by about 10 nodes per ms.
+
+55 of the 60 platelets pass the upstream edge of the patch at least once,
+38 of them within its width (y 5 to 25 µm). 27 of these pass with their
+centre more than 2.5 µm above the wall. In the first 3 ms the cells slow
+the flow to 0.61 of the cell-free channel; the flow then rises slowly to
+0.65 to 0.67, and the aggregate leaves no visible trace in it. All 232 red
 blood cells remain, and no reaction step was clamped.
 
 At every output the log lists the free platelets and the mean velocity
@@ -213,7 +237,7 @@ Chemistry and flow
 
 *File > Save Animation* writes one image per output step; ``ffmpeg
 -framerate 25 -i frame.%04d.png -c:v libx264 -pix_fmt yuv420p movie.mp4``
-turns them into a 16 s movie.
+turns them into a 48 s movie.
 
 Changing the case
 =================
@@ -239,7 +263,7 @@ These apply to the thrombus model as a whole; see also
 
 * Bound platelets are removed and become porous material, so the clot does
   not deform, contract or embolise. The tethers are a force law, not bonds.
-* The platelets start next to the wall: 15 ms is far too short for
+* The platelets start next to the wall: 45 ms is far too short for
   margination, and the number of platelets reaching the patch is set by the
   packing, not by transport.
 * The scalars pass through cell membranes, and the concentration boundary

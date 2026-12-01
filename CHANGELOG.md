@@ -14,11 +14,11 @@ In this changelog, we consider the following classes of changes:
     Platelets are tethered to the patch and to the deposits of bound
     platelets (mode `tethered`) and bind; thrombin comes from the patch and
     the bound platelets and converts fibrinogen into fibrin monomer, which
-    forms fibrin at low shear; dense nodes become clot walls. 15 ms with
+    forms fibrin at low shear; dense nodes become clot walls. 45 ms with
     output every 0.038 ms, for a movie; parameters illustrative, not
-    calibrated. A run on 8 ranks (4 hours) binds 5 platelets and forms
-    3.5e-18 m^3 of fibrin and 32 clot wall nodes. Runs in the driver smoke
-    run.
+    calibrated. On 8 ranks (13 hours) 10 platelets bind, 9 of them in a
+    two-layer aggregate with 2.1e-17 m^3 of fibrin and 351 clot wall nodes.
+    Runs in the driver smoke run.
   * Platelets that arrive with the flow ride 0.1 to 0.2 µm above the anchor
     plane and were not tethered with a tether range of dx / 2; the case uses
     0.35 µm and an arrest speed scaled to its shear rate (user guide,
