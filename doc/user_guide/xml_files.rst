@@ -49,6 +49,9 @@ These options are denoted with a bold **case.cpp**.
       logfiles are saved
     * ``<logFile>`` The name of a logfile, if such a name exists then .x is
       appended (useful for restarting from a checkpoint)
+    * ``<enableSolidifyMechanics>`` 1 runs the binding step of the cell types
+      a case enables with ``enableSolidifyMechanics()`` (needs a
+      ``<porousMedium>``; see :ref:`binding`), 0 (default) switches it off
 
   * ``<ibm>``
 
@@ -76,7 +79,11 @@ These options are denoted with a bold **case.cpp**.
       effect
     * ``<particleEnvelope>`` This option is denoted in ``<dx>``. Should be a bit larger than the longest stretch of
       a particle in the current simulation. otherwise particles will be deleted.
-      Usually a value of 25 is used, otherwise a warning is displayed.
+      Usually a value of 25 is used, otherwise a warning is displayed. It must
+      be at least 3: the particle exchange of every iteration uses three
+      layers (``HemoCellFields::calculateCommunicationStructure()``); smaller
+      values make it write outside the particle blocks (a Palabos assertion
+      in debug builds; not checked otherwise).
     * ``<kRep>`` **case.cpp** Repulsion constant: the repulsion force at the
       cutoff distance, in **pN** (5 in the examples).
       Uncomment line in pipeflow.cpp if you want to use this.
@@ -92,6 +99,86 @@ These options are denoted with a bold **case.cpp**.
     * ``<tmeas>`` **case.cpp** Interval after wich data is written
     * ``<tcheckpoint>`` **case.cpp** Interval after which data is checkpointed
     * ``<tbalance>`` **case.cpp** Interval after which atomic blocks are balanced over processors, only in combination with load-balancing library
+
+  * ``<porousMedium>`` optional: a porous medium in the fluid (see
+    :ref:`porous_medium`). Without it nothing of it is allocated. Unknown
+    elements in it are a fatal error.
+
+    * ``<wallResistance>`` resistance ``alpha_wall`` (dimensionless,
+      ``nu dt / K``) at and above which a node becomes a bounce-back wall at the
+      next wall update; default 1000, at most 1e4 (the validated range)
+    * ``<wallUpdateEvery>`` iterations between wall updates, a multiple of
+      ``<stepParticleEvery>``; default ``<stepParticleEvery>``
+    * ``<protectCells>`` 1 (default) keeps a node pending while a cell vertex
+      lies in it, 0 converts it anyway (the cell is then deleted)
+    * ``<bindingSolidFraction>`` nodes in which the components with
+      ``<bindsPlatelets>1`` add up to at least this solid fraction bind
+      platelets (0 to 1; default: deposited material does not bind); see
+      :ref:`binding`
+    * ``<repulsionSolidFraction>`` nodes whose total solid fraction reaches
+      this value repel cells like walls (wall repulsion,
+      ``enableBoundaryParticles()``; 0 to 1; default: none)
+    * ``<component>`` a solid component, repeated for each:
+
+      * ``<name>`` unique, letters, digits and ``_``
+      * ``<permeabilityLaw>`` ``linear``, ``kozenyCarman``, ``davies`` or
+        ``impermeable`` with its parameters: ``<referencePermeability>`` [m²]
+        and ``<referenceSolidFraction>`` (linear), ``<diameter>`` [m] and
+        optionally ``<sphericity>`` and ``<kozenyConstant>`` (Kozeny-Carman),
+        ``<fibreRadius>`` [m] (Davies), ``<referenceSolidFraction>``
+        (impermeable)
+      * ``<bindsPlatelets>`` 0 (default) or 1: whether the component counts
+        towards ``<bindingSolidFraction>``
+
+  * ``<scalars>`` optional: passive scalars transported by the fluid (see
+    :ref:`scalars`). Without it nothing of it is allocated. Unknown elements
+    in it are a fatal error.
+
+    * ``<stepEvery>`` fluid steps per scalar step (at least 1, default 1)
+    * ``<limiter>`` ``monotonizedCentral`` (default), ``vanLeer``,
+      ``superbee``, ``minmod`` or ``upwind``
+    * ``<cflMax>`` bound on ``(|u_x| + |u_y| + |u_z|) * stepEvery`` in lattice
+      units, in (0, 1] (default 0.3); exceeding it is a fatal error
+    * ``<species>`` a species, repeated for each:
+
+      * ``<name>`` unique, letters, digits and ``_``
+      * ``<diffusivity>`` D [m²/s], positive; ``D dt / dx^2 * stepEvery`` must
+        be at most 1/6
+      * ``<clotWallDiffusivityFactor>`` factor on D in clot walls, at least 0
+        (default 1; 0: impermeable clot walls)
+      * ``<initial>`` initial concentration [mol/m³ or any unit] (default 0)
+      * ``<boundary>`` conditions per domain face, children ``<xNeg>``,
+        ``<xPos>``, ``<yNeg>``, ``<yPos>``, ``<zNeg>``, ``<zPos>`` with
+        ``periodic``, ``dirichlet <value>``, ``zeroGradient`` or ``noFlux``;
+        faces without one are periodic where the lattice is and ``noFlux``
+        elsewhere
+
+  * ``<reactions>`` optional: reaction rules on the scalars and the solid
+    fractions (see :ref:`reactions`); needs ``<scalars>`` or
+    ``<porousMedium>``. Unknown elements in it, in a rule, or not belonging to
+    the rule's type are a fatal error.
+
+    * ``<stepEvery>`` fluid steps per reaction step (at least 1; default the
+      scalars' ``<stepEvery>``, else 1); a first-order rate constant ``k``
+      with ``k * stepEvery * dt > 1`` is a fatal error
+    * ``<maximumSolidFraction>`` bound on the sum of the solid fractions of a
+      node, in (0, 1] (default 1)
+    * ``<rule>`` a rule, repeated for each; species and components by name
+      (of ``<scalars>`` and ``<porousMedium>``):
+
+      * ``<type>`` ``deposition``, ``release``, ``decay`` or ``conversion``
+      * ``<rate>`` k, positive: 1/s, for ``release`` mol/(m³ s) at solid
+        fraction 1
+      * ``deposition``: ``<component>``, ``<phiMax>`` (0, 1] (default 1),
+        ``<consumption>`` mol/m³ per unit of solid fraction (default 0, needs
+        ``<species>``), a gate, ``<shearMin>`` and ``<shearMax>`` [1/s]
+      * ``release``: ``<species>``, ``<component>``, ``<shearMin>``,
+        ``<shearMax>``
+      * ``decay``: ``<species>``
+      * ``conversion``: ``<from>``, ``<to>``, ``<yield>`` (default 1), a gate
+      * gate: ``<gate>`` ``one`` (default), ``step`` with ``<species>`` and
+        ``<threshold>`` [mol/m³], or ``hill`` with ``<species>``,
+        ``<halfSaturation>`` [mol/m³] and ``<hillExponent>`` (default 1)
 
 
 CELL.xml and CELL.pos
@@ -118,6 +205,29 @@ example: The red blood cell material model will ignore inner edges.
   * **eta_m** membrane viscosity, currently not used
   * **InnerEdges** contains **Edge** which contains two integers denoting which
     vertices in the model should have an inner edge between them.
+  * Binding (cell types for which the case calls ``enableSolidifyMechanics()``,
+    see :ref:`binding`):
+
+    * **Binding** optional block; its **mode** selects ``direct`` (default:
+      binds at once by the criterion below) or ``tethered`` (transient
+      binding, :ref:`concepts/binding:Transient binding`). In the mode
+      ``tethered`` it holds **tetherForce** [pN] >= 0 and **tetherRange**
+      [micrometre] in (0, dx], the optional **tetherFriction** [pN s/µm]
+      (default 0), **tetherShearMin** and **tetherShearMax** [1/s] (defaults
+      0 and unbounded) and **minTetheredVertices** (default 3), and
+      **arrestSpeed** [m/s] and **arrestTime** [s]. Unknown elements are
+      fatal; the other settings are used only in the mode ``tethered``.
+    * **bindingDistance** distance from a binding node within which a vertex
+      binds, in **micrometre**; required in the mode ``direct``, at most the
+      fluid envelope (1 µm at ``dx`` = 0.5 µm). The former
+      **distanceThreshold** (lattice units) is read with a warning;
+      **solidifyThreshold** is not used.
+    * **shearThreshold**, **shearMax** local shear rates [1/s] between which
+      a vertex binds in the mode ``direct`` (defaults 0 and unbounded)
+    * **boundSolidFraction** solid fraction deposited in each node the bound
+      cell covers (default 1)
+    * **boundComponent** the porous component that receives it (default
+      ``platelet``)
 
 
 The ``<Cell>.pos`` file should contain the number of cells (and thus number of following
@@ -133,8 +243,8 @@ config/constant_defaults.h
 This file is the one place for the compile-time configuration of HemoCell:
 every library and every **case.cpp** is compiled with it. The optional
 features are off by default; the library variants switch one on for themselves
-and the cases that link them (``hemocell_solidify_mechanics``,
-``hemocell_interior_viscosity``; a case selects one in its ``CMakeLists.txt``). To change a default for every library, edit this file.
+and the cases that link them (``hemocell_interior_viscosity``; a case selects
+one in its ``CMakeLists.txt``). To change a default for every library, edit this file.
 The effective configuration is printed at the top of the log of every run
 (``Compile-time configuration: ...``) and stored in its checkpoints; a case
 compiled with another configuration than the library it links (e.g. linked
@@ -143,9 +253,6 @@ against the wrong variant) stops with an error at start-up. The version
 documentation read it from this file. Below we listed the options present in
 this file and when you can use them
 
-* ``SOLIDIFY_MECHANICS`` Solidification of platelets near binding sites
-  (``cases/solidify_example``); off by default, on in
-  ``hemocell_solidify_mechanics``.
 * ``INTERIOR_VISCOSITY`` Enable if you want to run cases with interior
   viscosity, adds two vectors to the HemoCellparticle class, and thus has a
   measurable performance impact (don't enable when not needed); off by
@@ -153,9 +260,13 @@ this file and when you can use them
 * ``HEMOCELL_MATERIAL_INTEGRATION`` Defines how the velocity of the fluid is
   integrated to the particles. Euler [1] or Adams-Bashforth [2]. See
   ``src/hemoCellParticle.h`` for implementation details
-* ``DESCRIPTOR`` The collision operator and dimensionality of the underlying
-  lattice boltzmann fluid. This collision operator is only used in the Palabos
-  part of HemoCell, find more information about it on `Palabos`_.
+* ``DESCRIPTOR`` The lattice of the fluid: velocity set and the external
+  scalars of every node. The default,
+  ``hemo::descriptors::ForcedPorousD3Q19Descriptor``
+  (``config/hemoDescriptors.h``), is D3Q19 with the force and a porous
+  resistance per node. Checkpoints record it; a build with another descriptor
+  cannot restart them. More about descriptors on `Palabos`_.
+
 * ``FORCE_LIMIT`` Limits the force the particles can exert on the fluid field.
   This means that a particle can deform more, but in return the fluid field
   stays stable. The force is in picoNewton.
@@ -176,5 +287,11 @@ this file and when you can use them
     cell
   * ``MESH_FROM_STL`` load the vertices from a stl file defined in the CELL.xml
     file 
+
+Binding of platelets (:ref:`binding`; formerly solidification, the
+``SOLIDIFY_MECHANICS`` option and the ``hemocell_solidify_mechanics``
+library) is part of every library and enabled at run time with
+``<parameters><enableSolidifyMechanics>``. The name
+``hemocell_solidify_mechanics`` still links the base library.
 
 .. _Palabos: https://palabos.unige.ch/

@@ -18,7 +18,11 @@ Adding a mechanical model
    (``cell[0]->sv.celltype != ctype``) and add forces through the component
    pointers (``*particle->force_link += f``), never to ``sv.force`` directly
    (see :ref:`developer/architecture:Force components`). Implement
-   ``statistics()`` to log the model parameters.
+   ``statistics()`` to log the model parameters. A model whose cells bind
+   (:ref:`binding`) may override ``bindingMechanics(cell, particles,
+   nodes)``, which lists the lattice nodes (absolute) a bound cell covers;
+   the default takes the nodes inside its closed mesh. It must give the
+   same nodes on every block that holds the complete cell.
 #. Use ``cellConstants`` (``CommonCellConstants``: triangle and edge lists,
    reference lengths, areas, volume) instead of recomputing reference
    quantities, and read material parameters once in the constructor.
@@ -50,6 +54,37 @@ Adding an output field
    ``scripts/HDF5toXDMF.py`` and the analysis scripts in ``scripts/`` if they
    need to know the new dataset.
 
+Adding a reaction rule
+----------------------
+
+A rule turns one node's state into rates (see :ref:`reactions`).
+
+#. Derive from ``hemo::ReactionRule`` (``helper/reactionRules.h``, included by
+   ``hemocell.h``) and implement ``evaluate(in, out)``: read ``in.c[s]``
+   [mol/m\ :sup:`3`], ``in.phi[m]``, ``in.shearRate`` [1/s] and ``in.dt``
+   [s], and *add* to ``out.dcdt[s]`` [mol/(m\ :sup:`3` s)] and
+   ``out.dphidt[m]`` [1/s] (other rules add to the same arrays). Resolve the
+   indices of species and components once, in the constructor
+   (``hemocell.scalars().species(name)``, ``hemocell.porous().component(name)``).
+#. ``evaluate()`` runs for every node and every reaction step: no
+   allocation, no logging, no look-up by name, and a result that depends on
+   the node's state only (it is ``const``; the order of the nodes differs
+   between decompositions). ``in.clotWall`` tells clot walls (shear rate 0)
+   from fluid nodes.
+#. Override ``name()`` (and ``description(system)`` for the log), and as
+   needed ``needsShearRate()`` (true only if ``evaluate()`` reads it: it
+   costs a pass over the populations of every node), ``maximumRate()`` (the
+   largest first-order rate constant, checked against ``1 / dtr``) and
+   ``largestSpecies()`` / ``largestComponent()`` (checked by ``addRule()``).
+#. Register it after ``initializeCellfield()`` with
+   ``hemocell.reactions().addRule(new MyRule(...))``, on every rank, and again
+   after the same set-up at a restart. The ``<reactions>`` section must exist
+   (``<reactions></reactions>`` is enough).
+#. Test it like ``tests/integration/test_reaction_custom_rule.cpp``: a uniform
+   field against the discrete solution of its rate law. A built-in rule also
+   needs a case in ``reactionRuleFromXML()`` (``helper/reactionRules.cpp``),
+   the table in :ref:`reactions` and ``doc/user_guide/xml_files.rst``.
+
 Adding a configuration setting
 ------------------------------
 
@@ -70,7 +105,10 @@ Copy ``examples/template`` (or start from a similar example), name the source
 after the directory, add the directory to the list in
 ``examples/CMakeLists.txt`` (or ``cases/CMakeLists.txt``) and its executable
 path to ``.gitignore``. Link ``hemocell`` or the variant library the case needs
-(``hemocell_interior_viscosity``, ``hemocell_solidify_mechanics``).
+(``hemocell_interior_viscosity``). A case that creates its lattice itself
+passes ``hemo::newFluidDynamics(*cfg)`` as the background dynamics, so that it
+gets the Guo-Darcy dynamics when the configuration enables the porous
+medium.
 
 Adding tests
 ------------

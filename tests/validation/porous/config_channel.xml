@@ -1,0 +1,31 @@
+<?xml version="1.0" ?>
+<!-- Fluid-only box or channel for the porous-medium tests
+     (tests/integration/porous_setup.h edits dt, the block layout and
+     <porousMedium> per test). dt = -1 gives tau = 1; dt = 1e-7 the tau of the
+     production parameters (1.82). -->
+<hemocell>
+
+<parameters>
+    <outputDirectory>tmp</outputDirectory>
+    <logDirectory>log</logDirectory>
+</parameters>
+
+<ibm>
+    <stepMaterialEvery> 1 </stepMaterialEvery>
+    <stepParticleEvery> 1 </stepParticleEvery>
+</ibm>
+
+<domain>
+    <fluidEnvelope> 2 </fluidEnvelope>
+    <rhoP> 1025 </rhoP>
+    <nuP> 1.1e-6 </nuP>
+    <dx> 5e-7 </dx>
+    <dt> -1 </dt>
+    <kBT> 4.100531391e-21 </kBT>
+    <particleEnvelope> 3 </particleEnvelope> <!-- at least 3: the particle communication uses 3 layers -->
+</domain>
+
+<porousMedium>
+</porousMedium>
+
+</hemocell>

@@ -28,7 +28,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "cellInfo.h"
 #include "fluidInfo.h"
 #include "particleInfo.h"
-#include "bindingField.h"
 #include <fenv.h>
 
 #include "palabos3D.h"
@@ -58,8 +57,7 @@ int main(int argc, char * argv[]) {
   hemocell.lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(
       defaultMultiBlockPolicy3D().getMultiBlockManagement(nx, ny, nz, (*cfg)["domain"]["fluidEnvelope"].read<int>()),
       defaultMultiBlockPolicy3D().getBlockCommunicator(), defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-      new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(), hemo::newFluidDynamics(*hemocell.cfg));
 
   hemocell.lattice->toggleInternalStatistics(false);
   hemocell.lattice->periodicity().toggle(0, true);
@@ -92,8 +90,8 @@ int main(int argc, char * argv[]) {
                          OUTPUT_FORCE_BENDING, OUTPUT_FORCE_LINK, OUTPUT_FORCE_AREA, OUTPUT_FORCE_VISC};
   hemocell.setOutputs("PLT", outputs);
 
-  outputs = {OUTPUT_VELOCITY,    OUTPUT_DENSITY,      OUTPUT_FORCE,    OUTPUT_SHEAR_RATE,
-             OUTPUT_STRAIN_RATE, OUTPUT_SHEAR_STRESS, OUTPUT_BOUNDARY, OUTPUT_BINDING_SITES};
+  outputs = {OUTPUT_VELOCITY,     OUTPUT_DENSITY,  OUTPUT_FORCE,         OUTPUT_SHEAR_RATE,     OUTPUT_STRAIN_RATE,
+             OUTPUT_SHEAR_STRESS, OUTPUT_BOUNDARY, OUTPUT_BINDING_SITES, OUTPUT_SOLID_FRACTION, OUTPUT_CLOT_WALL};
   hemocell.setFluidOutputs(outputs);
 
   //Boundary Conditions
@@ -108,6 +106,7 @@ int main(int argc, char * argv[]) {
 
   hemocell.lattice->initialize();
 
+  // Platelets bind to the bottom wall and then to the deposit (config.xml, <porousMedium>).
   Box3D bindingbox = bottomChannel;
   hemocell.cellfields->populateBindingSites(&bindingbox);
 

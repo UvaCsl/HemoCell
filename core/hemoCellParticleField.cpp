@@ -24,15 +24,17 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "hemoCellParticleField.h"
 
+#include <algorithm>
 #include <cmath>
 #include "hemocell.h"
 #include "octree.h"
 #include "mollerTrumbore.h"
-#include "bindingField.h"
+#include "porousMedium.h"
+#include "shearRate.h"
+#include "tetherLaw.h"
 #include "interiorViscosity.h"
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wint-in-bool-context"
-#include <Eigen3/Eigenvalues>
 
 using namespace std;
 using namespace plb;
@@ -127,8 +129,11 @@ void HemoCellParticleField::update_ppc() {
 
 void HemoCellParticleField::update_pg() {
   if (!this->atomicLattice) { return; }
+  // One layer of nodes around the lattice block, so that the repulsion of a
+  // particle anywhere in the block sees all partners within one node (the
+  // block holds particles further out, see deleteNonLocalParticles()).
   particleGrid.build(particles, this->atomicLattice->getLocation(), this->atomicLattice->getNx(),
-                     this->atomicLattice->getNy(), this->atomicLattice->getNz());
+                     this->atomicLattice->getNy(), this->atomicLattice->getNz(), 1);
   pg_up_to_date = true;
 }
 
@@ -781,26 +786,34 @@ void HemoCellParticleField::dropNonFiniteParticle(HemoCellParticle & particle, p
   particle.setTag(1);
 }
 
-void HemoCellParticleField::populateBoundaryParticles() {
-  for (int x = 0; x < this->atomicLattice->getNx() - 1; x++) {
-    for (int y = 0; y < this->atomicLattice->getNy() - 1; y++) {
-      for (int z = 0; z < this->atomicLattice->getNz() - 1; z++) {
-        if (this->atomicLattice->get(x, y, z).getDynamics().isBoundary()) {
-          for (int xx = x - 1; xx <= x + 1; xx++) {
-            if (xx < 0 || xx > this->atomicLattice->getNx() - 1) { continue; }
-            for (int yy = y - 1; yy <= y + 1; yy++) {
-              if (yy < 0 || yy > this->atomicLattice->getNy() - 1) { continue; }
-              for (int zz = z - 1; zz <= z + 1; zz++) {
-                if (zz < 0 || zz > this->atomicLattice->getNz() - 1) { continue; }
-                if (!this->atomicLattice->get(xx, yy, zz).getDynamics().isBoundary()) {
-                  boundaryParticles.push_back({x, y, z});
-                  goto end_inner_loop;
-                }
-              }
-            }
+void HemoCellParticleField::populateBoundaryParticles(const ScalarField3D<int> & repelling) {
+  // The nodes that repel (walls and dense porous nodes, HemoCellFields::populateBoundaryParticles())
+  // next to nodes that do not, from one layer beyond the lattice block on
+  // each side, so that every particle of the block sees every repelling node
+  // within one node of it.
+  boundaryParticles.clear();
+  const Dot3D lattice = atomicLattice->getLocation(), flags = repelling.getLocation();
+  // Offset of the flag field's local coordinates from the lattice's.
+  const plint ox = lattice.x - flags.x, oy = lattice.y - flags.y, oz = lattice.z - flags.z;
+  const plint nx = atomicLattice->getNx(), ny = atomicLattice->getNy(), nz = atomicLattice->getNz();
+  if (ox < 2 || oy < 2 || oz < 2 || repelling.getNx() < nx + ox + 2 || repelling.getNy() < ny + oy + 2 ||
+      repelling.getNz() < nz + oz + 2) {
+    fatal("(Repulsion) The repelling-node field does not reach two layers around the lattice block.");
+  }
+  auto repels = [&repelling, ox, oy, oz](plint x, plint y, plint z) {
+    return repelling.get(x + ox, y + oy, z + oz) != 0;
+  };
+  for (plint x = -1; x <= nx; x++) {
+    for (plint y = -1; y <= ny; y++) {
+      for (plint z = -1; z <= nz; z++) {
+        if (!repels(x, y, z)) { continue; }
+        bool nextToFree = false;
+        for (plint xx = x - 1; xx <= x + 1 && !nextToFree; xx++) {
+          for (plint yy = y - 1; yy <= y + 1 && !nextToFree; yy++) {
+            for (plint zz = z - 1; zz <= z + 1 && !nextToFree; zz++) { nextToFree = !repels(xx, yy, zz); }
           }
         }
-      end_inner_loop:;
+        if (nextToFree) { boundaryParticles.push_back(Dot3D(x, y, z)); }
       }
     }
   }
@@ -813,13 +826,16 @@ void HemoCellParticleField::applyBoundaryRepulsionForce(bool resetFirst) {
   }
   const T & br_cutoff = cellFields->boundaryRepulsionCutoff;
   const T & br_const = cellFields->boundaryRepulsionConstant;
+  // The grid covers the lattice block and its margin.
+  const plint m = particleGrid.getMargin();
+  const plint x1 = particleGrid.getNx() + m - 1, y1 = particleGrid.getNy() + m - 1, z1 = particleGrid.getNz() + m - 1;
   for (Dot3D & b_particle : boundaryParticles) {
-    for (int x = b_particle.x - 1; x <= b_particle.x + 1; x++) {
-      if (x < 0 || x > this->atomicLattice->getNx() - 1) { continue; }
-      for (int y = b_particle.y - 1; y <= b_particle.y + 1; y++) {
-        if (y < 0 || y > this->atomicLattice->getNy() - 1) { continue; }
-        for (int z = b_particle.z - 1; z <= b_particle.z + 1; z++) {
-          if (z < 0 || z > this->atomicLattice->getNz() - 1) { continue; }
+    for (plint x = b_particle.x - 1; x <= b_particle.x + 1; x++) {
+      if (x < -m || x > x1) { continue; }
+      for (plint y = b_particle.y - 1; y <= b_particle.y + 1; y++) {
+        if (y < -m || y > y1) { continue; }
+        for (plint z = b_particle.z - 1; z <= b_particle.z + 1; z++) {
+          if (z < -m || z > z1) { continue; }
           const unsigned int index = particleGrid.index(x, y, z);
           const unsigned int * const index_end = particleGrid.end(index);
           for (const unsigned int * i = particleGrid.begin(index); i != index_end; ++i) {
@@ -837,152 +853,256 @@ void HemoCellParticleField::applyBoundaryRepulsionForce(bool resetFirst) {
   }
 }
 
-void HemoCellParticleField::populateBindingSites(plb::Box3D & domain_) {
-  // Translate domain to make sense in the lattice domain.
-  Dot3D shift = this->getLocation() - this->atomicLattice->getLocation();
-  Box3D domain = domain_.shift(shift.x, shift.y, shift.z);
-
-  for (int x = domain.x0; x <= domain.x1; x++) {
-    for (int y = domain.y0; y <= domain.y1; y++) {
-      for (int z = domain.z0; z <= domain.z1; z++) {
-        if (this->atomicLattice->get(x, y, z).getDynamics().isBoundary()) {
-          for (int xx = x - 1; xx <= x + 1; xx++) {
-            if (xx < 0 || xx > this->atomicLattice->getNx() - 1) { continue; }
-            for (int yy = y - 1; yy <= y + 1; yy++) {
-              if (yy < 0 || yy > this->atomicLattice->getNy() - 1) { continue; }
-              for (int zz = z - 1; zz <= z + 1; zz++) {
-                if (zz < 0 || zz > this->atomicLattice->getNz() - 1) { continue; }
-                if (!this->atomicLattice->get(xx, yy, zz).getDynamics().isBoundary()) {
-                  bindingFieldHelper::get(*cellFields).add(*this, {x, y, z});
-                  goto end_inner_loop;
-                }
-              }
-            }
-          }
-        }
-      end_inner_loop:;
-      }
-    }
-  }
-}
-
-
-T HemoCellParticleField::eigenValueFromCell(plb::Cell<T, DESCRIPTOR> & cell) {
-  plb::Array<T, SymmetricTensor<T, DESCRIPTOR>::n> element;
-  cell.computePiNeq(element);
-  T omega = cell.getDynamics().getOmega();
-  T rhoBar = cell.getDynamics().computeRhoBar(cell);
-  T prefactor = -omega * DESCRIPTOR<T>::invCs2 * DESCRIPTOR<T>::invRho(rhoBar) / (T)2;
-  for (int iTensor = 0; iTensor < SymmetricTensor<T, DESCRIPTOR>::n; ++iTensor) { element[iTensor] *= prefactor; }
-
-  Array<Array<T, 3>, 3> S; // Strain-rate tensor (symmetric).
-  S[0][0] = element[0];    //s[xx];
-  S[0][1] = element[1];    //s[xy];
-  S[0][2] = element[2];    //s[xz];
-
-  S[1][0] = element[1]; //s[yx];
-  S[1][1] = element[3]; //s[yy];
-  S[1][2] = element[4]; //s[yz];
-
-  S[2][0] = element[2]; //s[zx];
-  S[2][1] = element[4]; //s[zy];
-  S[2][2] = element[5]; //s[zz];
-
-  Eigen::Matrix<T, 3, 3> A;
-  for (plint i = 0; i < 3; i++) {
-    for (plint j = 0; j < 3; j++) { A(i, j) = S[i][j]; }
-  }
-
-  bool computeEigenvectors = false;
-  Eigen::EigenSolver<Eigen::Matrix<T, 3, 3>> es(A, computeEigenvectors);
-  std::vector<T> lambda(3);
-  lambda[0] = std::real(es.eigenvalues()[0]);
-  lambda[1] = std::real(es.eigenvalues()[1]);
-  lambda[2] = std::real(es.eigenvalues()[2]);
-  std::sort(lambda.begin(), lambda.end());
-
-  //    Array<Array<T,3>,3> x;  // Eigenvectors of S.
-  //    Array<T,3> d;           // Eigenvalues of S.
-  //    Eigen::eigenDecomposition(S, x, d);
-  //    std::vector<T> lambda(3);
-  //    lambda[0] = d[0];
-  //    lambda[1] = d[1];
-  //    lambda[2] = d[2];
-  //   std::sort(lambda.begin(), lambda.end());
-  T tresca = (lambda[2] - lambda[0]) / 2;
-  return tresca;
-}
-
-void HemoCellParticleField::prepareSolidification() {
-#ifdef SOLIDIFY_MECHANICS
-  for (HemoCellField * type : cellFields->cellFields) {
-    ppc_up_to_date = false;
-    if (type->doSolidifyMechanics) {
-      // Invoke cell-type specific solidification mechanics implementation.
-      type->mechanics->solidifyMechanics(get_particles_per_cell(), particles, this->atomicLattice, this->CEPAClattice,
-                                         type->ctype, *this);
-    }
-  }
-#else
-  fatal("prepareSolidification() needs a library built with SOLIDIFY_MECHANICS.");
-#endif
-}
-
-void HemoCellParticleField::solidifyCells() {
-#ifdef SOLIDIFY_MECHANICS
-
-  // Remove any to be removed particles (tagged with `tag == 1`).
-  removeParticles(1);
+plint HemoCellParticleField::flagBindingParticles(PorousMedium & porous, plint radius) {
+  const std::vector<Dot3D> & nodes = porous.bindingNodeList(atomicBlockId);
+  if (nodes.empty()) { return 0; }
+  plint flagged = 0;
   if (!pg_up_to_date) { update_pg(); }
-
-  // Detect particles to be solidified by looping over a block of 3x3 LBM cells
-  // around each binding site. When a cell statisfies both:
-  // - close enough in space to a binding site,
-  // - shows a minimum tresca stress,
-  // the particle is labelled to be solified.
-  // The thresholds of a cell type are read from its material file once per
-  // call, on first use (only the types found near a binding site need them).
-  std::vector<T> distanceThreshold(cellFields->size(), -1), shearThreshold(cellFields->size(), -1);
-  std::vector<bool> thresholdsRead(cellFields->size(), false);
-  for (const Dot3D & b_particle : bindingSites) {
-    for (int x = b_particle.x - 1; x <= b_particle.x + 1; x++) {
-      if (x < 0 || x > this->atomicLattice->getNx() - 1) { continue; }
-
-      for (int y = b_particle.y - 1; y <= b_particle.y + 1; y++) {
-        if (y < 0 || y > this->atomicLattice->getNy() - 1) { continue; }
-
-        for (int z = b_particle.z - 1; z <= b_particle.z + 1; z++) {
-          if (z < 0 || z > this->atomicLattice->getNz() - 1) { continue; }
-
+  const Dot3D location = atomicLattice->getLocation();
+  const plint nx = atomicLattice->getNx(), ny = atomicLattice->getNy(), nz = atomicLattice->getNz();
+  for (const Dot3D & node : nodes) {
+    const hemo::Array<T, 3> at = {T(node.x + location.x), T(node.y + location.y), T(node.z + location.z)};
+    for (plint x = std::max(plint(0), node.x - radius); x <= std::min(nx - 1, node.x + radius); x++) {
+      for (plint y = std::max(plint(0), node.y - radius); y <= std::min(ny - 1, node.y + radius); y++) {
+        for (plint z = std::max(plint(0), node.z - radius); z <= std::min(nz - 1, node.z + radius); z++) {
           const unsigned int index = particleGrid.index(x, y, z);
-          const unsigned int * const index_end = particleGrid.end(index);
+          const unsigned int * const end = particleGrid.end(index);
+          for (const unsigned int * i = particleGrid.begin(index); i != end; ++i) {
+            HemoCellParticle & particle = particles[*i];
+            if (particle.sv.solidify) { continue; }
+            const HemoCellField & type = *(*cellFields)[particle.sv.celltype];
+            if (!type.doSolidifyMechanics || type.binding.mode != HemoCellField::Binding::Direct) { continue; }
+            // Owners decide; syncEnvelopes() takes the flag to the copies.
+            if (!isContainedABS(particle.sv.position, localDomain)) { continue; }
+            const hemo::Array<T, 3> d = particle.sv.position - at;
+            if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > type.binding.distance * type.binding.distance) { continue; }
+            // (x, y, z) is the particle's nearest node (the grid bins by it).
+            const T shear = shearRate(atomicLattice->get(x, y, z));
+            if (shear < type.binding.shearMin || shear > type.binding.shearMax) { continue; }
+            particle.sv.solidify = true;
+            flagged++;
+          }
+        }
+      }
+    }
+  }
+  return flagged;
+}
 
-          for (const unsigned int * i = particleGrid.begin(index); i != index_end; ++i) {
-            HemoCellParticle & lParticle = particles[*i];
-            const hemo::Array<T, 3> dv = lParticle.sv.position - (b_particle + this->atomicLattice->getLocation());
-            const T distance = sqrt(dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]);
-            T tresca = eigenValueFromCell(this->atomicLattice->get(x, y, z));
+void HemoCellParticleField::depositBoundCells(PorousMedium & porous, std::vector<plint> & boundPerType,
+                                              double & volume) {
+  const std::map<plint, std::vector<int>> & cells = get_particles_per_cell();
+  const Dot3D location = atomicLattice->getLocation();
+  // The lattice bulk of this block, absolute: every node is deposited by its owner only.
+  SmartBulk3D bulk(cellFields->hemocell.domain_lattice->getMultiBlockManagement(), atomicBlockId);
+  const Box3D owned = bulk.getBulk();
+  auto isOwned = [&owned](const Dot3D & node) {
+    return node.x >= owned.x0 && node.x <= owned.x1 && node.y >= owned.y0 && node.y <= owned.y1 && node.z >= owned.z0 &&
+           node.z <= owned.z1;
+  };
+  const T nodeVolume = param::dx * param::dx * param::dx;
+  std::vector<Dot3D> nodes;
+  bool removed = false;
+  for (const auto & pair : cells) {
+    const std::vector<int> & cell = pair.second;
+    bool flagged = false, complete = true;
+    int first = -1;
+    for (int i : cell) {
+      if (i < 0) {
+        complete = false;
+        continue;
+      }
+      if (first < 0) { first = i; }
+      flagged = flagged || particles[i].sv.solidify;
+    }
+    if (!flagged) { continue; }
+    const pluint ctype = particles[first].sv.celltype;
+    if (complete) {
+      // The same nodes and centroid on every block that holds the complete cell.
+      HemoCellField & type = *(*cellFields)[ctype];
+      type.mechanics->bindingMechanics(cell, particles, nodes);
+      hemo::Array<T, 3> centroid = {0., 0., 0.};
+      for (int i : cell) { centroid += particles[i].sv.position; }
+      centroid /= T(cell.size());
+      const Dot3D centre(nearestNode(centroid[0]), nearestNode(centroid[1]), nearestNode(centroid[2]));
+      if (nodes.empty()) { nodes.push_back(centre); } // a thin cell that encloses no node
+      for (const Dot3D & node : nodes) {
+        if (!isOwned(node)) { continue; }
+        volume +=
+            nodeVolume * porous.addSolidFraction(type.binding.component, atomicBlockId, node.x - location.x,
+                                                 node.y - location.y, node.z - location.z, type.binding.solidFraction);
+      }
+      if (isOwned(centre)) { boundPerType[ctype]++; }
+    }
+    // Every block removes every particle of the cell it holds, complete or not.
+    for (int i : cell) {
+      if (i >= 0) {
+        particles[i].setTag(1);
+        removed = true;
+      }
+    }
+  }
+  if (removed) { removeParticles(1); }
+}
 
-            const pluint ctype = lParticle.sv.celltype;
-            if (!thresholdsRead[ctype]) {
-              Config & material = (*cellFields)[ctype]->mechanics->cfg;
-              distanceThreshold[ctype] = material["MaterialModel"]["distanceThreshold"].read<T>();
-              shearThreshold[ctype] = material["MaterialModel"]["shearThreshold"].read<T>();
-              thresholdsRead[ctype] = true;
-            }
-            if ((distance <= distanceThreshold[ctype]) && (abs(tresca / 1e-7) > shearThreshold[ctype])) {
-              lParticle.sv.solidify = true;
+void HemoCellParticleField::rebuildAnchorNodes(const ScalarField3D<int> & flags,
+                                               const std::vector<Dot3D> & bindingNodes) {
+  anchorNodes.clear();
+  const plint nx = atomicLattice->getNx(), ny = atomicLattice->getNy(), nz = atomicLattice->getNz();
+  // Envelope nodes beyond a non-periodic side of the domain are no fluid.
+  const MultiBlockLattice3D<T, DESCRIPTOR> & lattice = *cellFields->hemocell.domain_lattice;
+  const Box3D domain = lattice.getBoundingBox();
+  const Dot3D location = atomicLattice->getLocation();
+  const plint low[3] = {lattice.periodicity().get(0) ? -nx : domain.x0 - location.x,
+                        lattice.periodicity().get(1) ? -ny : domain.y0 - location.y,
+                        lattice.periodicity().get(2) ? -nz : domain.z0 - location.z};
+  const plint high[3] = {lattice.periodicity().get(0) ? 2 * nx : domain.x1 - location.x,
+                         lattice.periodicity().get(1) ? 2 * ny : domain.y1 - location.y,
+                         lattice.periodicity().get(2) ? 2 * nz : domain.z1 - location.z};
+  static const int faces[6][3] = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
+  for (const Dot3D & node : bindingNodes) {
+    for (const int * face : faces) {
+      const Dot3D next(node.x + face[0], node.y + face[1], node.z + face[2]);
+      if (next.x < 0 || next.y < 0 || next.z < 0 || next.x >= nx || next.y >= ny || next.z >= nz) { continue; }
+      if (next.x < low[0] || next.y < low[1] || next.z < low[2] || next.x > high[0] || next.y > high[1] ||
+          next.z > high[2]) {
+        continue;
+      }
+      if (flags.get(next.x, next.y, next.z)) { continue; }
+      if (atomicLattice->get(next.x, next.y, next.z).getDynamics().isBoundary()) { continue; }
+      anchorNodes.push_back(next);
+    }
+  }
+  std::sort(anchorNodes.begin(), anchorNodes.end());
+  anchorNodes.erase(std::unique(anchorNodes.begin(), anchorNodes.end()), anchorNodes.end());
+  anchorShearRates.assign(anchorNodes.size(), 0);
+}
+
+void HemoCellParticleField::refreshAnchorShearRates() {
+  if (!cellFields->tetherShearWindow) { return; }
+  for (size_t a = 0; a < anchorNodes.size(); a++) {
+    const Dot3D & node = anchorNodes[a];
+    anchorShearRates[a] = shearRate(atomicLattice->get(node.x, node.y, node.z));
+  }
+}
+
+void HemoCellParticleField::applyAdhesionForce() {
+  if (anchorNodes.empty()) { return; }
+  if (!pg_up_to_date) { update_pg(); }
+  refreshAnchorShearRates();
+  const Dot3D location = atomicLattice->getLocation();
+  const plint nx = atomicLattice->getNx(), ny = atomicLattice->getNy(), nz = atomicLattice->getNz();
+  frictionWeights.assign(particles.size(), 0);
+  for (size_t a = 0; a < anchorNodes.size(); a++) {
+    const Dot3D & anchor = anchorNodes[a];
+    const T shear = anchorShearRates[a];
+    const hemo::Array<T, 3> at = {T(anchor.x + location.x), T(anchor.y + location.y), T(anchor.z + location.z)};
+    // The range is at most one lattice spacing: the 3 x 3 x 3 nodes around the anchor.
+    for (plint x = std::max(plint(0), anchor.x - 1); x <= std::min(nx - 1, anchor.x + 1); x++) {
+      for (plint y = std::max(plint(0), anchor.y - 1); y <= std::min(ny - 1, anchor.y + 1); y++) {
+        for (plint z = std::max(plint(0), anchor.z - 1); z <= std::min(nz - 1, anchor.z + 1); z++) {
+          const unsigned int index = particleGrid.index(x, y, z);
+          const unsigned int * const end = particleGrid.end(index);
+          for (const unsigned int * i = particleGrid.begin(index); i != end; ++i) {
+            HemoCellParticle & particle = particles[*i];
+            const HemoCellField & type = *(*cellFields)[particle.sv.celltype];
+            if (!type.tethers()) { continue; }
+            const HemoCellField::Binding & b = type.binding;
+            if (shear < b.tetherShearMin || shear > b.tetherShearMax) { continue; }
+            const T weight = addTetherAttraction(at - particle.sv.position, b.tetherForce, b.tetherRange,
+                                                 particle.sv.force_repulsion);
+            if (weight > frictionWeights[*i]) { frictionWeights[*i] = weight; }
+          }
+        }
+      }
+    }
+  }
+  // Friction against the motion relative to the (resting) binding surface,
+  // with the vertex velocity of the last velocity update.
+  for (size_t i = 0; i < particles.size(); i++) {
+    if (frictionWeights[i] <= 0) { continue; }
+    HemoCellParticle & particle = particles[i];
+    const T gamma = (*cellFields)[particle.sv.celltype]->binding.tetherFriction;
+    if (gamma > 0) { particle.sv.force_repulsion -= (gamma * frictionWeights[i]) * particle.sv.v; }
+  }
+}
+
+void HemoCellParticleField::markTetheredVertices() {
+  // Only owners decide; syncEnvelopes() takes the marks to the copies.
+  for (HemoCellParticle & particle : particles) {
+    if ((*cellFields)[particle.sv.celltype]->tethers() && isContainedABS(particle.sv.position, localDomain)) {
+      particle.sv.tethered = false;
+    }
+  }
+  if (anchorNodes.empty()) { return; }
+  if (!pg_up_to_date) { update_pg(); }
+  refreshAnchorShearRates();
+  const Dot3D location = atomicLattice->getLocation();
+  const plint nx = atomicLattice->getNx(), ny = atomicLattice->getNy(), nz = atomicLattice->getNz();
+  for (size_t a = 0; a < anchorNodes.size(); a++) {
+    const Dot3D & anchor = anchorNodes[a];
+    const T shear = anchorShearRates[a];
+    const hemo::Array<T, 3> at = {T(anchor.x + location.x), T(anchor.y + location.y), T(anchor.z + location.z)};
+    for (plint x = std::max(plint(0), anchor.x - 1); x <= std::min(nx - 1, anchor.x + 1); x++) {
+      for (plint y = std::max(plint(0), anchor.y - 1); y <= std::min(ny - 1, anchor.y + 1); y++) {
+        for (plint z = std::max(plint(0), anchor.z - 1); z <= std::min(nz - 1, anchor.z + 1); z++) {
+          const unsigned int index = particleGrid.index(x, y, z);
+          const unsigned int * const end = particleGrid.end(index);
+          for (const unsigned int * i = particleGrid.begin(index); i != end; ++i) {
+            HemoCellParticle & particle = particles[*i];
+            if (particle.sv.tethered) { continue; }
+            const HemoCellField & type = *(*cellFields)[particle.sv.celltype];
+            if (!type.tethers()) { continue; }
+            const HemoCellField::Binding & b = type.binding;
+            if (shear < b.tetherShearMin || shear > b.tetherShearMax) { continue; }
+            if (!isContainedABS(particle.sv.position, localDomain)) { continue; }
+            const hemo::Array<T, 3> d = at - particle.sv.position;
+            if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < b.tetherRange * b.tetherRange) {
+              particle.sv.tethered = true;
             }
           }
         }
       }
     }
   }
-#else
-  fatal("solidifyCells() needs a library built with SOLIDIFY_MECHANICS.");
-#endif
 }
 
+plint HemoCellParticleField::arrestTetheredCells(std::vector<plint> & tetheredPerType) {
+  plint flagged = 0;
+  for (const auto & pair : get_particles_per_cell()) {
+    const std::vector<int> & cell = pair.second;
+    if (std::find(cell.begin(), cell.end(), -1) != cell.end()) { continue; } // complete cells only
+    HemoCellParticle & first = particles[cell[0]];
+    const HemoCellField & type = *(*cellFields)[first.sv.celltype];
+    if (!type.tethers()) { continue; }
+    const HemoCellField::Binding & b = type.binding;
+    // In vertex-ID order: the same on every block that holds the cell.
+    plint tethered = 0;
+    hemo::Array<T, 3> v = {0., 0., 0.};
+    for (int i : cell) {
+      tethered += particles[i].sv.tethered ? 1 : 0;
+      v += particles[i].sv.v;
+    }
+    v /= T(cell.size());
+    const bool held = tethered >= b.minTetheredVertices;
+    const bool slow = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) < b.arrestSpeed;
+    const uint16_t count = !(held && slow)                     ? 0
+                           : first.sv.arrestCount < UINT16_MAX ? uint16_t(first.sv.arrestCount + 1)
+                                                               : uint16_t(UINT16_MAX);
+    const bool arrested = count >= b.arrestSteps;
+    for (int i : cell) {
+      HemoCellParticle & particle = particles[i];
+      if (!isContainedABS(particle.sv.position, localDomain)) { continue; }
+      particle.sv.arrestCount = count;
+      if (arrested) {
+        particle.sv.solidify = true;
+        flagged++;
+      }
+    }
+    if (held && isContainedABS(first.sv.position, localDomain)) { tetheredPerType[type.ctype]++; }
+  }
+  return flagged;
+}
 
 HemoCellParticleDataTransfer & HemoCellParticleField::getDataTransfer() {
   return particleDataTransfer;

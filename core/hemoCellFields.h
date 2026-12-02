@@ -25,8 +25,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define HEMOCELLFIELDS_H
 namespace hemo {
 class HemoCellFields;
-class bindingFieldHelper;
 class InteriorViscosityHelper;
+class PorousMedium;
+class ReactionSystem;
+class ScalarTransport;
 }
 #include "hemoCellParticleField.h"
 #include "genericFunctions.h"
@@ -62,8 +64,6 @@ public:
    */
   void createParticleField(plb::SparseBlockStructure3D * sbStructure_ = 0, plb::ThreadAttribution * tAttribution_ = 0);
 
-  void createCEPACfield();
-
   ///Used to set variables inside the celltypes for correct access, called through createParticleField
   void InitAfterLoadCheckpoint();
 
@@ -84,15 +84,12 @@ public:
   unsigned int size();
 
   /*Checkpoint functions*/
-private:
-  void copyXMLreader2XMLwriter(plb::XMLreader const & reader, plb::XMLwriter & writer);
-  void copyXMLreader2XMLwriter(plb::XMLreaderProxy readerProxy, plb::XMLwriter & writer);
-
 public:
   /// Load a checkpoint, store the current iteration in `iter`. Checks the
   /// build fingerprint written by saveCheckPointDescription() (fatal error on
-  /// a mismatch; older checkpoints without one load with a warning).
-  /// Collective.
+  /// a mismatch, and for checkpoints whose lattice files this build cannot
+  /// read; older checkpoints without a particle fingerprint whose lattice
+  /// matches load with a warning). Collective.
   void load(plb::XMLreader * documentXML, unsigned int & iter, Config * cfg = NULL);
   /// Write the checkpoint data files, after renaming the previous ones
   /// (including checkpoint.xml) to `.old`. checkpoint.xml itself is written
@@ -100,17 +97,20 @@ public:
   /// while saving has no checkpoint.xml instead of a mismatching one.
   /// Collective.
   void save(plb::XMLreader * documentXML, unsigned int iter, Config * cfg = NULL);
-  /// Write checkpoint.xml (configuration, iteration, number of cells and the
-  /// build fingerprint) under a temporary name and rename it into place.
-  /// Call after all checkpoint data files are written. Collective.
-  void saveCheckPointDescription(plb::XMLreader * documentXML, unsigned int iter);
+  /// Write checkpoint.xml (the configuration of `hemocell.cfg`, the
+  /// iteration, number of cells and the build fingerprint) under a temporary
+  /// name and rename it into place. Call after all checkpoint data files are
+  /// written. Collective.
+  void saveCheckPointDescription(unsigned int iter);
 
 private:
   /// Fatal error if the build fingerprint of a checkpoint does not match this
-  /// build and setup; warning if the checkpoint has none (older versions).
+  /// build and setup: lattice cell layout (descriptor, populations, external
+  /// scalars, size of T; checkpoints without the record have the former
+  /// ForcedD3Q19 layout), particle record layout, cell types, dx and dt.
+  /// Warning if the checkpoint has no particle fingerprint (older versions)
+  /// or another compile-time configuration.
   void checkCheckPointFingerprint(plb::XMLreader & documentXML);
-  /// Load the CEPAC field from a checkpoint directory if it is enabled and present.
-  void loadCEPACfield(const std::string & checkpointDirectory);
 
 public:
   ///Legacy Helper function to get the particle field, mostly unused as direct access is available
@@ -201,18 +201,59 @@ public:
   /// Add particles to local processors
   void addParticles(std::vector<HemoCellParticle> & particles);
 
-  /// Add boundary particles on the fluid-solid boundary
+  /**
+   * @brief Rebuild the wall-repulsion nodes of every local particle block.
+   *
+   * The nodes that repel cell vertices (walls, and dense porous nodes, see
+   * PorousMedium::repulsiveNodes()) are taken from the bulk of every lattice
+   * block and exchanged in a flag field whose envelope is two layers wider
+   * than the lattice's (repellingNodes), so that every block knows them one
+   * layer beyond its lattice block, across periodic boundaries as well,
+   * whatever the lattice's own envelope holds. Each particle block then lists
+   * them (HemoCellParticleField::populateBoundaryParticles()). Collective;
+   * call it whenever walls or dense nodes change (PorousMedium does).
+   */
   void populateBoundaryParticles();
 
-  /// Add bindingSites
+  /**
+   * @brief Mark the wall nodes next to fluid inside @p box (absolute lattice
+   * coordinates; all if null) as binding sites of the porous medium
+   * (PorousMedium::addWallBindingSites()). Fatal error without a porous
+   * medium. Collective.
+   */
   void populateBindingSites(plb::Box3D * box = 0);
 
   /// Delete non local particles (do not delete in envelopesize)
   void deleteNonLocalParticles(int envelope);
 
-  /// Conditionally solidify cells if requested
-  void solidifyCells();
-  void prepareSolidification();
+  /**
+   * @brief The binding step (plan, section 3.4): owners flag the particles of
+   * binding cell types near binding nodes, syncEnvelopes() spreads the
+   * flags, every block deposits the flagged complete cells into the solid
+   * fraction of its bulk nodes and removes all their particles, and the
+   * porous fields are exchanged and refreshed; bound cells are counted.
+   * If no particle is flagged on any rank, only the flagging and one
+   * reduction are done.
+   * Collective; HemoCell::iterate() calls it every solidifyTimescale
+   * iterations (a multiple of the particle velocity update interval).
+   */
+  void bindCells();
+
+  /// Transient binding: rebuild the anchor nodes of every local block from
+  /// the binding flags and walls of the porous medium (no-op without a
+  /// tethering cell type). Called with the other caches of the porous medium
+  /// (PorousMedium::rebuildCaches()). Not collective.
+  void rebuildAnchorNodes();
+  /// Transient binding: add the adhesion force to sv.force_repulsion
+  /// (HemoCellParticleField::applyAdhesionForce()). HemoCell::iterate() calls
+  /// it at wall-repulsion updates, after the repulsion and before the cap.
+  /// Not collective.
+  void applyAdhesionForce();
+  /// Transient binding: the owners mark their tethered vertices
+  /// (HemoCellParticleField::markTetheredVertices()); HemoCell::iterate()
+  /// calls it at binding steps before the particle envelopes are
+  /// synchronised. Not collective.
+  void markTetheredVertices();
 
   /// increment cell residence time
   void updateResidenceTime(unsigned int rtime);
@@ -223,8 +264,6 @@ public:
   plb::MultiBlockLattice3D<T, DESCRIPTOR> * lattice;
   ///A vector specifying the output variables (from const_defaults.h)
   std::vector<int> desiredFluidOutputVariables;
-
-  std::vector<int> desiredCEPACfieldOutputVariables;
   ///Reference to parent
   HemoCell & hemocell;
   ///Vector containing the cellTypes
@@ -236,12 +275,20 @@ public:
   /// seperate preinlet and domain pointers whenever necessary
   plb::MultiParticleField3D<HemoCellParticleField> *preinlet_immersedParticles = 0, *domain_immersedParticles = 0;
 
-  /// palabos field for storing the CPAC scalar field if used
-  plb::MultiBlockLattice3D<T, CEPAC_DESCRIPTOR> * CEPACfield = 0;
-
   /// Place the periodic images of cells that cross a periodic boundary at
   /// load, see HemoCell::setPlaceCellsAcrossPeriodicBoundaries().
   bool placeCellsAcrossPeriodicBoundaries = false;
+
+  /// Wall repulsion: 1 at the nodes that repel cell vertices, of the domain
+  /// lattice [0] and of the pre-inlet lattice [1], with envelopes two layers
+  /// wider than the lattices' (populateBoundaryParticles()); owned here.
+  plb::MultiScalarField3D<int> * repellingNodes[2] = {0, 0};
+
+  /// A cell type binds in the mode `tethered` (set by HemoCell::enableSolidifyMechanics()).
+  bool tethering = false;
+  /// A tethering cell type restricts the shear rate of its anchors, which
+  /// are then evaluated at every adhesion update and binding step.
+  bool tetherShearWindow = false;
 
   /// Repulsion cutoff [lattice units], set by HemoCell::setRepulsion()
   T repulsionCutoff = 0.0;
@@ -260,7 +307,9 @@ public:
   ///Timescale seperation for the velocity interpolation from the fluid to the particle
   pluint particleVelocityUpdateTimescale = 1;
 
-  pluint solidifyTimescale = 1;
+  /// Interval of the binding step (bindCells()); 0: the particle velocity update
+  /// interval (set in HemoCell::sanityCheck()).
+  pluint solidifyTimescale = 0;
 
   pluint interiorViscosityTimescale = 1;
   pluint interiorViscosityEntireGridTimescale = 1;
@@ -309,10 +358,18 @@ public:
   }
   unsigned int max_neighbours = 0;
 
-  /// Helpers created on first use through bindingFieldHelper::get() and
-  /// InteriorViscosityHelper::get(); owned (and deleted) by this object.
-  bindingFieldHelper * bindingHelper = 0;
+  /// Helper created on first use through InteriorViscosityHelper::get();
+  /// owned (and deleted) by this object.
   InteriorViscosityHelper * interiorViscosityHelper = 0;
+  /// The porous medium, created by HemoCell::initializeCellfield() if the
+  /// configuration has `<porousMedium>` (else 0); owned by this object.
+  PorousMedium * porousMedium = 0;
+  /// The passive scalars, created by HemoCell::initializeCellfield() if the
+  /// configuration has `<scalars>` (else 0); owned by this object.
+  ScalarTransport * scalars = 0;
+  /// The reaction rules, created by HemoCell::initializeCellfield() if the
+  /// configuration has `<reactions>` (else 0); owned by this object.
+  ReactionSystem * reactions = 0;
 
   plb::CommunicationStructure3D * large_communicator = 0;
 
@@ -393,14 +450,6 @@ public:
   public:
     HemoSetParticles(std::vector<HemoCellParticle> & particles_) : particles(particles_) {}
   };
-  class HemoPopulateBoundaryParticles : public HemoCellFunctional {
-    void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);
-    HemoPopulateBoundaryParticles * clone() const;
-  };
-  class HemoPopulateBindingSites : public HemoCellFunctional {
-    void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);
-    HemoPopulateBindingSites * clone() const;
-  };
   class HemoDeleteNonLocalParticles : public HemoCellFunctional {
     void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);
     HemoDeleteNonLocalParticles * clone() const;
@@ -408,14 +457,6 @@ public:
   public:
     int envelopeSize;
     HemoDeleteNonLocalParticles(int envelope_) : envelopeSize(envelope_) {}
-  };
-  class HemoSolidifyCells : public HemoCellFunctional {
-    void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);
-    HemoSolidifyCells * clone() const;
-  };
-  class HemoPrepareSolidification : public HemoCellFunctional {
-    void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);
-    HemoPrepareSolidification * clone() const;
   };
   class HemoupdateResidenceTime : public HemoCellFunctional {
     void processGenericBlocks(plb::Box3D, std::vector<plb::AtomicBlock3D *>);

@@ -84,23 +84,6 @@ double outputTime(HemoCellFields & cellfields, plint iter, T dt) {
 }
 } // namespace
 
-void writeCEPACField_HDF5(HemoCellFields & cellfields, T dx, T dt, plint iter, string preString) {
-  global.statistics.getCurrent()["writeCEPACField"].start();
-
-  // The CEPAC "density" is a concentration, written as it is.
-  std::vector<XdmfBlockFile> written;
-  WriteFluidField<plb::descriptors::AdvectionDiffusionD3Q19Descriptor> * wff =
-      new WriteFluidField<plb::descriptors::AdvectionDiffusionD3Q19Descriptor>(
-          cellfields, *cellfields.CEPACfield, iter, "CEPAC", dx, dt, cellfields.desiredCEPACfieldOutputVariables, 1.,
-          &written);
-  vector<MultiBlock3D *> wrapper;
-  wrapper.push_back(cellfields.CEPACfield);
-  wrapper.push_back(cellfields.immersedParticles); //Needed for the atomicblock id, nothing else
-  applyProcessingFunctional(wff, cellfields.CEPACfield->getBoundingBox(), wrapper);
-  writeXdmf(written, iter, outputTime(cellfields, iter, dt));
-
-  global.statistics.getCurrent().stop();
-}
 void writeFluidField_HDF5(HemoCellFields & cellfields, T dx, T dt, plint iter, string preString) {
   global.statistics.getCurrent()["writeFluidField"].start();
 

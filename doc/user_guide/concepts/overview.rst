@@ -54,13 +54,17 @@ built). The forces, interactions, load balancing, and MPI communication between
 these structures are all managed by HemoCell so that, for most cases, you never
 touch the parallelism directly.
 
-.. figure:: ../_static/hemocell-structure.png
-   :alt: Code structure of HemoCell
+.. figure:: ../_static/hemocell-structure.*
+   :alt: HemoCell's numerical methods and how they couple
    :align: center
-   :figwidth: 90%
+   :width: 100%
 
-   The major building blocks of a HemoCell simulation: the fluid (LBM) field,
-   the cell models, and the interactions coupling them.
+   The building blocks of a HemoCell simulation and their numerical methods.
+   Set-up tools prepare the cell positions and the geometry. Cells (Lagrangian
+   membranes) and the lattice (the fluid and the fields of the
+   :ref:`thrombus model <thrombus_model>`) exchange forces, velocities and
+   deposits. Advanced boundaries act on both, and the parallel infrastructure
+   is shared by all.
 
 Where to go next
 ----------------
@@ -69,6 +73,8 @@ Where to go next
   map onto the simulation's lattice units, and how to choose ``dx`` and ``dt``.
 * :ref:`concepts/cell_model:The cell model` — how a cell is discretised and what
   forces act on its membrane.
+* :ref:`thrombus_model` — the porous medium, platelet binding, passive scalars
+  and reaction rules, and how they couple with the fluid and the cells.
 * :ref:`concepts/parallelism:Parallelism and performance` — how a simulation is
   split across processors.
 * :ref:`Creating your own HemoCell Case <Case:Creating your own HemoCell Case>`

@@ -30,12 +30,19 @@ within the flow field, load balancing, and inter-processor communication — so
 that the parallelism is largely hidden from the user. See :ref:`concepts` for
 the ideas behind the framework.
 
-.. figure:: _static/hemocell-structure.png
-   :alt: Code structure of HemoCell
-   :align: center
-   :figwidth: 90%
+.. The figure is an SVG (HTML, ePub) and the same drawing as a PDF (LaTeX);
+   after editing the SVG, print it to a PDF of the same page size (900 x 738 px).
 
-   High-level structure of HemoCell.
+.. figure:: _static/hemocell-structure.*
+   :alt: HemoCell's numerical methods and how they couple
+   :align: center
+   :width: 100%
+
+   HemoCell's numerical methods and how they couple. Cells are Lagrangian
+   membranes; every Eulerian field lives on one lattice. The immersed boundary
+   method couples cells and fluid. The porous medium, the passive scalars and
+   the reaction rules, with platelet binding, form the
+   :ref:`thrombus model <thrombus_model>`.
 
 Where to start
 --------------

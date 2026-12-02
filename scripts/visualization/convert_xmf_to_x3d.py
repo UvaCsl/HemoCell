@@ -58,20 +58,24 @@ def convert_particle_file_to_x3d(xmf_path,
     Delete(cell_display)
 
 
-def is_valid_cell_file(cell_file):
+def is_valid_cell_file(cell_file, directory='.'):
     """Returns True for possibly valid cell XMF files.
 
     Any step file matching `cell-type.<iteration>.xmf` is considered valid,
-    where the cell-type can be RBC, PLT, etc. The fluid and CEPAC fields and
-    the `cell-type.xmf` files (all steps) are skipped."""
+    where the cell-type can be RBC, PLT, etc. Lattice fields (Fluid, and the
+    advection-diffusion field of versions before 3.0), recognised by their
+    structured grid, and the `cell-type.xmf` files (all steps) are skipped."""
     match = re.match(r'^(.+)\.\d+\.xmf$', cell_file)
     if not match:
         return False
 
-    if match.group(1).split('_')[0] in ('Fluid', 'CEPAC'):
+    if match.group(1).split('_')[0] == 'Fluid':
         return False
-
-    return True
+    try:
+        with open(os.path.join(directory, cell_file)) as xmf:
+            return '3DCoRectMesh' not in xmf.read()
+    except OSError:
+        return True
 
 
 if __name__ == "__main__":
@@ -134,7 +138,7 @@ convert to X3D scenes""",
 
         os.makedirs(path.joinpath('x3d'), exist_ok=True)
 
-        for particle_file in filter(is_valid_cell_file, os.listdir(path)):
+        for particle_file in [name for name in os.listdir(path) if is_valid_cell_file(name, path)]:
             convert_particle_file_to_x3d(path.joinpath(particle_file),
                                          render_view_size=view_size,
                                          mesh_smoothing=args.smooth)

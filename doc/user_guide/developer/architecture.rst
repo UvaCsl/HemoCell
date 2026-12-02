@@ -12,10 +12,23 @@ Object structure
 
 ``hemo::HemoCell`` (``hemocell.h``, ``core/hemoCell.cpp``) owns one simulation:
 
-* ``lattice`` -- the Palabos ``MultiBlockLattice3D<T,DESCRIPTOR>`` (D3Q19, BGK
-  with Guo forcing). With a pre-inlet there are two lattices
-  (``preinlet_lattice``/``domain_lattice``); ``lattice`` is the one this rank
-  works on.
+* ``lattice`` -- the Palabos ``MultiBlockLattice3D<T,DESCRIPTOR>``.
+  ``DESCRIPTOR`` is ``hemo::descriptors::ForcedPorousD3Q19Descriptor``
+  (``config/hemoDescriptors.h``): D3Q19 with four external scalars per node,
+  the force (three, an acceleration as in Palabos, reset by ``iterate()``) and
+  a porous resistance ``alpha`` (one, 0 in free fluid; the force reset leaves it
+  alone). The background dynamics come from ``hemo::newFluidDynamics(cfg)``
+  (``core/porousDynamics.h``): BGK with Guo forcing, or, if the configuration
+  has a ``<porousMedium>`` section, ``hemo::GuoDarcyBGKdynamics``, which adds
+  the drag ``-alpha u`` implicitly within each node and does the arithmetic of
+  the Guo dynamics where ``alpha = 0``. The Guo force term and the streaming
+  of the descriptor are Palabos' ForcedD3Q19 specialisations, so the lattice
+  does the arithmetic of a ``ForcedD3Q19Descriptor`` lattice. Built with
+  ``-ffp-contract=off`` both equalities hold bit for bit; with the
+  multiply-add contraction GCC applies to C++ by default (``fast``), code
+  paths that are equal as written can round differently, at round-off level. With a pre-inlet there are
+  two lattices (``preinlet_lattice``/``domain_lattice``); ``lattice`` is the
+  one this rank works on.
 * ``cellfields`` -- ``hemo::HemoCellFields`` (``core/hemoCellFields.*``): all
   cell types and the particle field.
 * ``cfg`` -- the configuration (``config/config.*``), and ``preInlet``,
@@ -39,7 +52,8 @@ its bulk region (``localDomain``, block-local coordinates).
 ``HemoCellParticle`` (``core/hemoCellParticle.h``) is one membrane vertex. All
 state that travels between ranks is in ``sv`` (``serializeValues_t``): velocity,
 position, membrane force, repulsion force, cell ID, vertex ID, residence time,
-cell type (and, depending on compile options, ``vPrevious``/``solidify``).
+cell type, the binding flag ``solidify`` (and, depending on compile options,
+``vPrevious``).
 ``sv`` is copied as raw bytes for MPI and checkpoints, so it must remain
 trivially copyable; changing it changes the checkpoint format.
 
@@ -65,17 +79,43 @@ One time step
    large-envelope communication structure (see below). Every
    ``exitSignalCheckInterval`` iterations: collective exit-signal check.
 #. **Repulsion** (if enabled and due): particle-particle repulsion resets and
-   recomputes ``sv.force_repulsion``; wall repulsion adds to it.
+   recomputes ``sv.force_repulsion``; wall repulsion adds to it, and with
+   transient binding (mode ``tethered``) so does the adhesion to anchor nodes
+   (``applyAdhesionForce()``, at wall-repulsion steps). The sum is capped at
+   ``FORCE_LIMIT`` (``capRepulsionForce()``).
 #. **Force spreading.** For every particle (including envelope copies) compute
    the IBM kernel (``kernelMethod``, default ``interpolationCoefficientsPhi2``:
    2x2x2 nodes, wall nodes skipped, weights renormalised), cap ``sv.force`` at
    ``FORCE_LIMIT`` (in place), and add ``(force + force_repulsion) * weight``
    to the external force of the kernel nodes.
-#. **Fluid.** ``lattice->collideAndStream()`` (and the CEPAC field, if enabled).
+#. **Fluid.** ``lattice->collideAndStream()``.
+#. **Scalars** (with ``<scalars>``, every ``stepEvery()`` iterations):
+   ``ScalarTransport::step()`` with the velocity of this fluid step; see
+   :ref:`scalars`.
+#. **Reactions** (with ``<reactions>``, every ``stepEvery()`` iterations of
+   the reactions): ``ReactionSystem::step()``, an explicit Euler step of all
+   rules in the fluid and clot-wall nodes, which changes concentrations and
+   solid fractions (then the resistance and the binding and repulsion lists)
+   but never lattice dynamics; see :ref:`reactions`.
 #. **Velocity interpolation** (every ``particleVelocityUpdateTimescale``
-   iterations): interpolate ``sv.v`` from the kernel nodes computed in step 3,
-   then ``syncEnvelopes()``.
-#. **Solidification** (optional, if due).
+   iterations): interpolate ``sv.v`` from the kernel nodes computed in step 3;
+   at binding steps with transient binding the owners mark their tethered
+   vertices (``markTetheredVertices()``); then ``syncEnvelopes()``.
+#. **Binding** (with ``<enableSolidifyMechanics>``, every
+   ``solidifyTimescale`` iterations, a multiple of the velocity update
+   interval): ``HemoCellFields::bindCells()``. Owners flag the vertices of
+   binding cell types near binding nodes (mode ``direct``; in mode
+   ``tethered`` every block that holds a complete cell updates its arrest
+   counter from the tether marks and flags the cell once it is arrested); if
+   any rank flagged one, ``syncEnvelopes()`` copies the flags, every block
+   deposits the inner nodes of the flagged complete cells into the solid
+   fraction of its bulk nodes and removes all their particles, and the porous
+   fields are exchanged and refreshed; see :ref:`binding`.
+#. **Clot walls** (with a porous medium, every ``wallUpdateEvery()``
+   iterations, a multiple of the velocity update interval):
+   ``PorousMedium::updateWalls()`` turns nodes whose resistance reached the
+   wall resistance into bounce-back walls, on bulk and envelope, except nodes
+   that hold a cell vertex (``protectCells``); see :ref:`porous_medium`.
 #. **Advection.** ``position += v`` (Euler; Adams-Bashforth with
    ``HEMOCELL_MATERIAL_INTEGRATION=2``). Vertices whose nearest node is a wall
    node are deleted; their cell becomes incomplete.
@@ -127,7 +167,7 @@ cells.
    Particle indices per cell type.
 particle grid (pg, ``core/particleGrid.*``)
    Particles binned per lattice node (compressed, no capacity limit), used by
-   repulsion and solidification.
+   repulsion and binding.
 
 They hold **indices** into ``particles``. Any insertion, removal, reordering
 (``removeParticles`` swaps with the last element) or position change makes them
@@ -238,7 +278,7 @@ and calls the writers, which are collective:
   every cell is written once; envelope copies and periodic images are
   skipped. All per-vertex outputs and the triangle/inner-link lists use this
   list, so their rows correspond.
-* ``writeFluidField_HDF5()``/``writeCEPACField_HDF5()`` (``io/FluidHdf5IO.*``)
+* ``writeFluidField_HDF5()`` (``io/FluidHdf5IO.*``)
   write the bulk nodes of each block, described as the cells of a regular grid
   (node ``+-dx/2``), so blocks tile the domain.
 * ``writeCellInfo_CSV()`` gathers per-cell data to rank 0.
@@ -257,19 +297,36 @@ Checkpoints
 
 ``saveCheckPoint()`` writes to ``<outputDirectory>/<checkpointDirectory>/``
 the lattice and particle field (``lattice.*``, ``particleField.*``, ``PRE_*``
-for a pre-inlet), the CEPAC, binding-site or interior-viscosity fields when
-enabled, and, last, ``checkpoint.xml``: the configuration under
+for a pre-inlet), the interior-viscosity field when
+enabled, the concentrations of the scalars (``scalar_<species>.*``), the porous medium's solid fractions (``porous_<component>.*``),
+clot walls (``clotWall.*``) and binding sites (``bindingSites.*``), and, last, ``checkpoint.xml``: the configuration under
 ``<Checkpoint><hemocell>`` plus ``<General>`` with the iteration, output
 directory, number of cells, last output iteration and a build fingerprint
-(``ParticleLayout``: size of the particle records and the compile-time
-features that change them; ``CellTypes``: name and vertex count in
-``addCellType()`` order; ``dx``, ``dt``). Previous files, including
+(``LatticeLayout``: descriptor, number of populations and external scalars,
+size of ``T``; ``ParticleLayout``: size of the particle records and the
+compile-time features that change them; ``CellTypes``: name and vertex count
+in ``addCellType()`` order; ``dx``, ``dt``; with a porous medium
+``PorousMedium/Components``, ``WallResistance``, ``Format``, and the binding
+counters ``BoundCells`` and ``DepositedVolume``; with scalars ``Scalars/Species``).
+The configuration is copied from HemoCell's own reading of the file, so
+repeated elements (several ``<component>`` or ``<species>``) keep all their
+occurrences (written with ``id`` attributes) and empty sections stay. Previous files, including
 ``checkpoint.xml``, are renamed to ``*.old`` first, and ``checkpoint.xml`` is
 written under a temporary name and renamed into place. A save that is
 interrupted therefore leaves no ``checkpoint.xml``; the previous checkpoint is
 complete in the ``*.old`` files (rename them back to restart from it).
 ``load()`` checks the fingerprint and stops with a fatal error on a mismatch,
-since the particle data are raw bytes; checkpoints without one (older
-versions) load with a warning. Case-level state (e.g. a body force) is the
+since the lattice and particle data are raw bytes. A checkpoint without a
+``LatticeLayout`` was written with ``ForcedD3Q19Descriptor`` lattices (three
+external scalars) and is refused by builds with another lattice layout, such
+as the current default; checkpoints without the other entries (older
+versions) load with a warning if their lattice layout matches. The particle
+layout of the former ``hemocell_solidify_mechanics`` variant (marked
+``SOLIDIFY_MECHANICS``) is accepted: its records are those of every build now.
+The lattice files also hold each node's dynamics, so a restart brings back
+the Guo-Darcy dynamics whatever background dynamics the restarted lattice was
+created with. Continuing from a restart is not bit for bit the same as
+continuing the original run: the particles come back in another storage
+order, which changes the summation order of force spreading. Case-level state (e.g. a body force) is the
 case's responsibility: restart a case by passing ``checkpoint.xml`` as its
 configuration and following its ``cfg->checkpointed`` branch.

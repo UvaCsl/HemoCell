@@ -8,7 +8,303 @@ In this changelog, we consider the following classes of changes:
 
 3.0 (unreleased)
 ----------------
+* Thrombus formation in a channel (see `doc/user_guide/cases/thrombus_channel.rst`)
+  * `cases/thrombus_channel`: red blood cells and platelets in plane
+    Poiseuille flow (wall shear rate 1000 1/s) past an injury patch.
+    Platelets are tethered to the patch and to the deposits of bound
+    platelets (mode `tethered`) and bind; thrombin comes from the patch and
+    the bound platelets and converts fibrinogen into fibrin monomer, which
+    forms fibrin at low shear; dense nodes become clot walls. 45 ms with
+    output every 0.038 ms, for a movie; parameters illustrative, not
+    calibrated. On 8 ranks (13 hours) 10 platelets bind, 9 of them in a
+    two-layer aggregate with 2.1e-17 m^3 of fibrin and 351 clot wall nodes.
+    Runs in the driver smoke run.
+  * Platelets that arrive with the flow ride 0.1 to 0.2 µm above the anchor
+    plane and were not tethered with a tether range of dx / 2; the case uses
+    0.35 µm and an arrest speed scaled to its shear rate (user guide,
+    "Choosing the settings" of transient binding).
+* Transient binding (work package 6 of `doc/plans/thrombus_porosity_scalars_plan.md`;
+  see `doc/user_guide/concepts/binding.rst`, "Transient binding")
+  * Binding mode `tethered` per cell type (`<Binding><mode>` in the cell XML;
+    `direct`, the binding so far, stays the default): vertices are attracted
+    to the anchor nodes next to binding nodes (`<tetherForce>` within
+    `<tetherRange>`), optionally with a friction (`<tetherFriction>`), in
+    anchors whose shear rate lies in a window; a cell tethered with at least
+    `<minTetheredVertices>` vertices and slower than `<arrestSpeed>` for
+    `<arrestTime>` binds and deposits as before. The adhesion is added to the
+    repulsion force at the wall-repulsion updates and capped with it; it
+    needs wall repulsion. Fatal errors for invalid settings, unknown
+    elements of `<Binding>`, a friction above its stability bound and arrest
+    times beyond the counter.
+  * The particle record carries an arrest counter and a tethered mark in its
+    padding (same size; older checkpoints read as 0).
+  * `OUTPUT_ARREST_COUNT` (cell output "Arrest Count"); `csv/bound_cells.csv`
+    and the log list the tethered cells of each tethering type.
+  * `cases/platelet_tethering`: a platelet held over a binding stripe slows
+    down and binds, one over the bare wall moves on (illustrative settings);
+    runs in the driver smoke run. The platelet template
+    (`tools/cell_templates/PLT_template.xml`) shows both binding modes.
+  * Tests `TetherLaw.*`, `Tethering.*` (anchors, forces, arrest, release,
+    decompositions, restart with the counters, only tethering types) and
+    `TetheringValidation.*` (pinned and moving platelets, friction).
+  * Known limitations: the friction is weak within its stability bound; the
+    tether window sees the shear the held cell drives.
+* Repulsion independent of the block decomposition (found with the transient
+  binding tests)
+  * Every block computes the repulsion of the envelope copies of vertices it
+    holds, and their forces reach its lattice envelope, which streams into the
+    bulk. Copies near the edge of a block missed wall nodes and partners: the
+    wall-repulsion list left out the outermost envelope layer on the upper
+    sides of a block, the lattice's outermost envelope layer across periodic
+    boundaries holds no walls (it is not communicated after
+    `initializeCellfield()`), and the particle grid ended at the lattice
+    block. A platelet resting on a wall across a block boundary moved by up to
+    5e-5 of the domain differently on two blocks than on one after 2500
+    steps.
+  * The wall-repulsion nodes now come from a flag field of the domain (and
+    pre-inlet) lattice, filled from the bulk and exchanged with an envelope
+    two layers wider than the lattice's
+    (`HemoCellFields::populateBoundaryParticles()`, collective), and reach one
+    layer beyond the lattice block; the particle grid bins one layer beyond
+    it, and cell-cell repulsion visits every node of the grid. The forces of
+    the vertices a block owns are unchanged, except next to the outermost
+    envelope layer across a periodic boundary, whose missing walls made wall
+    nodes inside a thick wall count as surface nodes; the forces of copies
+    near block and periodic boundaries change. `pipeflow` (no
+    repulsion), `thrombus_example` (wall repulsion; checkpoints) and
+    `pipeflow_wbc` (cell-cell repulsion; output) give identical results
+    before and after on 1 and 2 ranks; the change shows where a cell near a
+    wall or another cell straddles a block boundary. No measurable cost.
+  * `PorousMedium::refreshResistance()` is collective with wall repulsion
+    (one reduction; the lists are rebuilt when walls or dense nodes changed).
+    `HemoCellParticleField::populateBoundaryParticles()` takes the flag field;
+    `rebuildBoundaryParticles()` is gone (use the collective
+    `HemoCellFields::populateBoundaryParticles()`).
+  * Tests `Repulsion.EnvelopeCopiesGetTheOwnersRepulsion`, the grid with a
+    margin (`ParticleGrid.*`); `Tethering.SameRunOnEveryDecomposition` now
+    asserts round-off on every decomposition.
+* Cells across periodic boundaries kept complete on several ranks (found with
+  `cases/thrombus_channel`)
+  * The whole-cell exchange of `syncEnvelopes()` sends one reply per partner
+    rank and unpacks it once per overlap with that rank, each time shifted by
+    the overlap's offset. `HemoCellParticleDataTransfer::receive()` shifted
+    the reply itself, so the offsets of several overlaps with one rank (two
+    blocks along a periodic axis of a domain periodic along another axis as
+    well) added up: vertices of cells across a periodic boundary that lie
+    beyond the regular envelope (3 nodes) did not arrive, and their cells were
+    deleted as broken (with `<cellsDeletedInfo>` reported as "Particle deleted
+    from local domain"). Envelope copies of incomplete cells also got no
+    membrane force, which reached the lattice envelope. It now shifts a copy.
+    In `cases/thrombus_channel` 5 of 232 red blood cells were deleted at the
+    first step on 2 ranks, 6 on 8 ranks, and more while they crossed the
+    boundaries. `examples/parallelplanes` after 1000 steps: velocity on 8
+    ranks within 1e-7 of 2 ranks (of its largest value; 2.8e-5 before).
+    Domains periodic along one axis only (`pipeflow`) and
+    `cases/platelet_tethering` are unchanged bit for bit, `thrombus_example`
+    changes at round-off (as between 1 and 4 ranks).
+  * Tests `ParticleTransfer.ShiftedReceiveLeavesTheMessageUnchanged`,
+    `ParticleTransfer.CellAcrossPeriodicBoundaryStaysCompleteOnTwoBlocks`
+    (fails on 2 ranks before the fix).
+* Thrombus example (work package 5 of `doc/plans/thrombus_porosity_scalars_plan.md`;
+  see `doc/user_guide/cases/thrombus_example.rst`)
+  * `cases/thrombus_example`: platelets binding to an injury patch in shear
+    flow, thrombin from the patch and from bound platelets, ADP released by
+    them, fibrin where thrombin is high at low shear, clot walls; parameters
+    illustrative, not calibrated (accelerated to show within 1.5 ms). Runs in
+    the driver smoke run.
+  * Tests `Thrombus.*`: every part of the thrombus model with cells at once;
+    output and statistics do not change the run, and a restart after the
+    first clot walls continues it to round-off.
+  * A restart restores the count of converted nodes
+    (`PorousMedium::convertedNodes()`, logged at every output) from the clot
+    walls of the checkpoint; it started from 0.
+  * The user guide lists the limitations of the thrombus model as a whole
+    (known limitations, "Thrombus model").
+* Reaction rules (work package 4 of `doc/plans/thrombus_porosity_scalars_plan.md`;
+  see `doc/user_guide/concepts/reactions.rst`)
+  * `hemo::ReactionSystem` (`helper/reactionRules.h`, `hemocell.reactions()`),
+    created when the configuration has a `<reactions>` section: every
+    `<stepEvery>` fluid steps, after the scalar transport, an explicit Euler
+    step of all rules in the fluid and clot-wall nodes, changing the
+    concentrations of the scalars and the solid fractions of the porous
+    medium (then the resistance, binding and repulsion nodes follow; nodes
+    convert at the next wall update). Negative values and solid fractions
+    above `<maximumSolidFraction>` are clamped, counted and logged.
+  * Built-in rules `deposition`, `release`, `decay` and `conversion` with
+    gates (`one`, `step`, `hill`) and shear-rate windows, from XML or C++;
+    rules of a case's own derive from `hemo::ReactionRule`. Fatal errors for
+    invalid settings and for rate constants too large for the step.
+  * `ScalarTransport::concentrationChanged()`: held nodes and envelopes after
+    a change outside the transport step.
+  * Tests `ReactionRules.*`, `Reactions.*` and `ReactionValidation.*` (R1 to
+    R6 of the plan, 1 and 2 ranks): the Euler steps, gates, shear windows in
+    Poiseuille flow, fibrin from transported thrombin turning into clot
+    walls, the flow slowing to the Brinkman flow, clamps, output, one and
+    two blocks and restarts bit for bit; a rule written against `hemocell.h`
+    alone. About 7 ns per node and reaction step, 21 ns with a rule that
+    changes solid fractions.
+* Passive scalars (work package 3 of `doc/plans/thrombus_porosity_scalars_plan.md`;
+  see `doc/user_guide/concepts/scalars.rst`)
+  * `hemo::ScalarTransport` (`helper/scalarTransport.h`, `hemocell.scalars()`),
+    created when the configuration has a `<scalars>` section: species with a
+    diffusivity [m^2/s], transported every `<stepEvery>` fluid steps by
+    explicit finite volumes on the lattice nodes, with flux-limited (TVD)
+    advection (`<limiter>`: `monotonizedCentral` by default, `vanLeer`,
+    `superbee`, `minmod`, `upwind`) in
+    advective form (uniform fields stay uniform) and central diffusion. Clot
+    walls of the porous medium are diffusion-only nodes
+    (`<clotWallDiffusivityFactor>`), geometry walls are outside the scalar
+    domain. Face conditions `periodic`, `dirichlet`, `zeroGradient`/`noFlux`;
+    volumetric sources, wall fluxes (also from binding sites) and held
+    regions. Fatal errors for invalid settings and for exceeding the CFL
+    (`<cflMax>`, at every step) and diffusion (1/6) bounds.
+  * Fluid output `OUTPUT_SCALARS` (datasets `Scalar_<species>`); the total
+    amount and the range of every species are logged at each output;
+    checkpoints store the concentrations (`scalar_<species>.*`) and check the
+    species at a restart. Load balancing is refused with scalars.
+  * Tests `Scalars.*` and `ScalarValidation.*` (S1 to S9 of the plan, 1 and 2
+    ranks): uniform fields with cells, Gaussian diffusion, one pass through a
+    periodic box, the Leveque problem (3.6 % where the boundary layer spans 4
+    nodes), conservation, decompositions and restarts bit for bit, the step
+    interval, slabs of clot walls and walls. About 35 ns per node, species and
+    scalar step.
+  * `config/xmlChecks.h`: the strict reading of `<porousMedium>` and
+    `<scalars>` (unknown elements, required and optional values), shared.
+* Binding deposits solid fraction (work package 2 of
+  `doc/plans/thrombus_porosity_scalars_plan.md`; replaces the former
+  solidification, see `doc/user_guide/concepts/binding.rst`)
+  * Cells of a type enabled with `enableSolidifyMechanics(name)` bind when a
+    vertex is within `<bindingDistance>` [µm] of a binding node at a local
+    shear rate (`hemo::shearRate()`) between `<shearThreshold>` and
+    `<shearMax>` [1/s]. A bound cell is removed and its inner nodes get
+    `<boundSolidFraction>` of the porous component `<boundComponent>`
+    (default `platelet`). Binding nodes are the wall sites of
+    `populateBindingSites()` and nodes whose components with
+    `<bindsPlatelets>` reach `<porousMedium><bindingSolidFraction>`. The
+    former behaviour (bound platelets become walls and bind further ones)
+    follows from an `impermeable` component; the three cases that bind are
+    set up so.
+  * Binding needs a porous medium (fatal error otherwise). The settings are
+    read once at `enableSolidifyMechanics()` and checked: the distance must
+    be positive and at most the fluid envelope, the shear window ordered, the
+    deposited fraction in (0, 1], the component known. `<distanceThreshold>`
+    (lattice units) is read with a warning; `<solidifyThreshold>` is ignored
+    with a warning.
+  * `<porousMedium><repulsionSolidFraction>`: nodes at or above it join the
+    wall-repulsion list (`enableBoundaryParticles()`) and repel vertices as
+    walls at the same nodes would (tested for equality).
+  * Counters per cell type and the deposited volume: a log line at every
+    output, `csv/bound_cells.csv` (iteration, time, bound cells per type,
+    deposited volume, solid volume per component), checkpointed with the
+    binding sites. Checkpoints of work package 1 load (no counters, binding
+    sites of the case kept).
+  * The binding interval (`setSolidifyTimeScaleSeperation()`) defaults to
+    the particle velocity update interval and must be a multiple of it
+    (fatal error). `sanityCheck()` warns about binding cell types while
+    `<enableSolidifyMechanics>` is 0, and about a porous medium without wall
+    repulsion. `OUTPUT_BINDING_SITES` without a porous medium is a fatal
+    error, like the other porous outputs.
+  * Tests `Binding.*` (B1 to B6 of the plan, 1 and 2 ranks): deposited nodes
+    equal the inner nodes of the bound cell, particles gone on every block,
+    the same deposit on one and two blocks across block and periodic
+    boundaries, binding to deposits, restart during aggregation, the dense
+    repulsion list, `protectCells` with a red blood cell, and the settings.
+    The smoke run checks `csv/bound_cells.csv` of the drivers that bind.
+* Porous medium (work package 1 of `doc/plans/thrombus_porosity_scalars_plan.md`)
+  * `hemo::PorousMedium` (`helper/porousMedium.h`, `hemocell.porous()`),
+    created when the configuration has a `<porousMedium>` section: solid
+    components with permeability laws (`linear`, `kozenyCarman`, `davies`,
+    `impermeable`, or a `hemo::PermeabilityLaw` of the case), their solid
+    fractions per node, the resulting Darcy resistance `alpha = nu dt sum 1/K`
+    in the lattice, and the conversion of nodes at or above
+    `<wallResistance>` (default 1000, at most 1e4) into bounce-back clot
+    walls every `<wallUpdateEvery>` iterations, not while a cell vertex is in
+    them (`<protectCells>`). Fatal errors for unknown elements, invalid
+    values, Guo dynamics without the drag, and interior viscosity.
+  * Fluid outputs `OUTPUT_SOLID_FRACTION`, `OUTPUT_PERMEABILITY`,
+    `OUTPUT_CLOT_WALL`; checkpoints store the solid fractions and clot walls
+    (`porous_<component>.*`, `clotWall.*`) and check the components; a
+    checkpoint with a porous medium is refused by a run without one.
+  * All drivers that create their lattice themselves pass
+    `hemo::newFluidDynamics(*hemocell.cfg)` (unchanged results without a
+    porous medium). Load balancing is refused with a porous medium.
+  * Validation `tests/validation/porous` (V1 to V9): exact Darcy velocity for
+    resistances up to 1e4, Brinkman and two-layer channels, clot walls equal
+    to geometry walls bit for bit, stable step changes, the same fields on
+    any block decomposition, restarts with pending nodes. At the production
+    `tau = 1.82` BGK shifts the effective walls: the Brinkman profile is 4 %
+    off for a 3-node boundary layer and the flow rate of a 20-node channel
+    drops by about a quarter when its drag-node walls convert. HemoCell keeps
+    BGK; the tau-dependent wall position, also of plain walls, is described
+    in `doc/user_guide/developer/known_limitations.rst`.
+  * Test `Checkpoint.RestartContinuesToRoundOff`: a restart continues the
+    original run to round-off (it reorders the particles; not bit for bit).
+  * Palabos patch (`patch/palabos.patch`): the single-process checkpoint
+    writer took `&data[0]` of an empty block (e.g. a particle block without
+    particles), undefined behaviour found by UBSan in a cell-free porous
+    checkpoint; empty blocks now write nothing.
+* Porous-medium groundwork (work package 0 of
+  `doc/plans/thrombus_porosity_scalars_plan.md`; the same arithmetic as
+  before: bit-identical results when built with `-ffp-contract=off`, equal to
+  round-off with the compiler's default multiply-add contraction)
+  * The fluid descriptor (`DESCRIPTOR`) is
+    `hemo::descriptors::ForcedPorousD3Q19Descriptor` (`config/hemoDescriptors.h`):
+    D3Q19 with a fourth external scalar per node, the porous resistance
+    `alpha` (0 in free fluid; the force reset of `iterate()` leaves it). A node
+    takes 8 bytes more. Its Guo force term and streaming are Palabos'
+    ForcedD3Q19 specialisations, so lattices do the arithmetic of
+    `ForcedD3Q19Descriptor` lattices (a pipeflow run is identical bit for bit
+    to one of the previous version when both are built with
+    `-ffp-contract=off`).
+    Code that copies a node's external field must use
+    `ExternalField::numScalars`.
+  * Checkpoints record the lattice layout (`<LatticeLayout>`: descriptor,
+    populations, external scalars, size of `T`), and a restart with another
+    layout is a fatal error. **Checkpoints written before this change cannot
+    be restarted** (their lattice files have three external scalars); the
+    error says so. Checkpoints of the former `hemocell_solidify_mechanics`
+    variant are no longer refused for their particle layout.
+  * `hemo::GuoDarcyBGKdynamics` (`core/porousDynamics.h`): BGK with Guo forcing
+    and the Darcy drag `-alpha u`, evaluated implicitly within each node
+    (stable for every `alpha >= 0`, exact Darcy velocity; identical to the Guo
+    dynamics where `alpha = 0`). `hemo::newFluidDynamics(cfg)` chooses it when
+    the configuration has a `<porousMedium>` section (the porous medium
+    itself follows in a later work package), otherwise the Guo dynamics as
+    before. `initializeLattice()` and `initializeLatticeFromFlagMatrix()` use
+    it and take an optional background dynamics.
+  * Tests: `largestScaledDifference()` (`tests/integration/pipeflow_setup.h`)
+    compares runs that do the same arithmetic by different code paths to
+    round-off, scaled per quantity; the Guo-Darcy regression tests use it.
+    The cost of the wider node: +4.3 % run time for `examples/pipeflow` on 4
+    ranks, +2 % for the fluid-dominated `Performance.cube`.
+  * `hemo::shearRate(cell)` (`helper/shearRate.h`): the local shear rate
+    `sqrt(2 S:S)` [1/s] of a node from its non-equilibrium stress, with the
+    force correction of Guo forcing (`shearRateLattice()` in lattice units);
+    validated in Couette and Poiseuille flow; binding uses it.
+  * Solidification is part of the base library: the `SOLIDIFY_MECHANICS`
+    option and the `hemocell_solidify_mechanics` library are gone; the flag
+    lives in former padding of the particle record (its size is unchanged and
+    a test checks it). `<parameters><enableSolidifyMechanics>` switches it on
+    as before. `hemocell_solidify_mechanics` remains as a CMake alias of
+    `hemocell` for cases that link it; the shipped cases link `hemocell`.
 * Fixes that change simulation results
+  * Binding (formerly solidification) is decided by the block that owns a
+    vertex and deposited into the nodes each block owns, so it no longer
+    depends on the block decomposition (`TODO.md` "Solidification
+    communication", issue #86): every particle of a bound cell is removed on
+    every block, and no cell is left torn.
+  * Binding: `<shearThreshold>` is compared with the local shear rate in 1/s,
+    as its comment always said. It was compared with `|tresca| / 1e-7`, half
+    the spread of the eigenvalues of the strain-rate tensor in lattice units:
+    `shear rate * dt / 2e-7` in simple shear, so at `dt = 1e-7` a threshold
+    now applies from half the shear rate it did, and the old value depended
+    on `dt`. The shipped cell files keep their numbers, now in 1/s (double
+    them to keep the former behaviour at `dt = 1e-7`). `<bindingDistance>` is in micrometres
+    and is honoured up to the fluid envelope; the former `<distanceThreshold>`
+    in lattice units had no effect beyond about 1.7 lattice spacings (the
+    search covered the 3x3x3 nodes around a vertex), so `cases/CEPAC` uses
+    0.75 µm instead of 10 lattice units. The binding step runs at particle
+    updates only (it ran every iteration by default).
   * WBC model with interior viscosity: the vertex normals (`normalDirection`)
     were never computed for WBC model (only the RBC model did it), so the membrane
     update marked every node near a WBC membrane as outside. The WBC model now
@@ -71,6 +367,15 @@ In this changelog, we consider the following classes of changes:
     plane the outflow equals the inflow (to 1 % after 2000 steps; it was 81 %
     and, after 3000 steps, 94 %).
 * Fixes
+  * Checkpoints kept only the last occurrence of a repeated element of the
+    configuration (Palabos' XML reader gives every occurrence the same id),
+    so a restart lost all but the last `<component>` of `<porousMedium>` (and
+    then refused the checkpoint), and dropped empty elements, so a
+    `<porousMedium></porousMedium>` without components disappeared. The
+    configuration is now copied from HemoCell's own reading of the file.
+  * A fatal error in the `HemoCell` constructor left the process-wide state
+    of the object set (seen only where tests make fatal errors throw), so no
+    further object could be created; the constructor now releases it.
   * Particle neighbour grid: replaced the fixed 10-particles-per-node grid
     (unchecked heap overflow) by a compact cell list without a capacity limit.
   * `syncEnvelopes()` uses a private MPI communicator and receives requests per
@@ -323,6 +628,22 @@ In this changelog, we consider the following classes of changes:
     the library it links (e.g. linked against the wrong variant) is a fatal
     error at start-up instead of corrupting memory.
 * Structure (case files may need changes; results bit-identical)
+  * The advection-diffusion lattice (the "CEPAC field") is removed, with
+    `<parameters><enableCEPACfield>` (`1` is now a fatal error that names
+    `<scalars>`), `createCEPACfield()`, `CEPACfield`, `CEPAClattice`,
+    `CEPAC_DESCRIPTOR`, `param::tau_CEPAC`, `setCEPACOutputs()`,
+    `writeCEPACField_HDF5()` and its checkpoint files. It never relaxed
+    (`tau_CEPAC` was 0). Passive scalars are `<scalars>` now; `cases/CEPAC`
+    is ported to them as `cases/scalar_shear`.
+  * `HemoCellFields::saveCheckPointDescription()` takes only the iteration
+    (the configuration comes from `hemocell.cfg`).
+  * Binding: `CellMechanics::solidifyMechanics()` and `helper/bindingField.*`
+    are gone. A model can override `bindingMechanics(cell, particles, nodes)`
+    (`mechanics/cellMechanics.h`), which lists the nodes a bound cell covers;
+    it no longer defines dynamics. `populateBindingSites()` marks the binding
+    sites of the porous medium, and binding needs a `<porousMedium>` with the
+    component that receives bound cells. Binding cell files need
+    `<bindingDistance>` [µm] (see the work package 2 entry above).
   * Cases that use solidification must link `hemocell_solidify_mechanics`
     (`cases/fc_solidified_stenosis` linked `hemocell`); the base library no
     longer has it. Checkpoints written by the base library of earlier

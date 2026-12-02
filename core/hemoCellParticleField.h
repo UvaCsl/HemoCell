@@ -26,6 +26,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 namespace hemo {
 class HemoCellParticleField;
+class PorousMedium;
 }
 
 #include "hemoCellFields.h"
@@ -96,14 +97,96 @@ public:
   void snapshotParticles();
   /// Discard the current particles and put back those kept by snapshotParticles().
   void restoreParticles();
-  void populateBoundaryParticles();
+  /**
+   * @brief Rebuild boundaryParticles, the wall-repulsion nodes: the nodes
+   * that repel (@p repelling != 0) next to one that does not, in block-local
+   * lattice coordinates from -1 to n (one layer beyond the lattice block on
+   * each side), sorted. HemoCellFields::populateBoundaryParticles() calls it
+   * with the field it exchanged. Not collective.
+   * @param[in] repelling the repelling-node flags of this block, reaching at
+   * least two layers beyond the lattice block (fatal error otherwise)
+   */
+  void populateBoundaryParticles(const plb::ScalarField3D<int> & repelling);
+  /// Number of particles (envelope copies included) whose nearest lattice
+  /// node is the block-local node (x, y, z), which must lie in the block or
+  /// at most one node beyond it.
+  /// Rebuilds the particle grid if the particles changed. Not collective.
+  unsigned int particlesAtNode(plint x, plint y, plint z) {
+    if (!pg_up_to_date) { update_pg(); }
+    return particleGrid.count(particleGrid.index(x, y, z));
+  }
   void applyBoundaryRepulsionForce(bool resetFirst = false);
-  void populateBindingSites(plb::Box3D & domain);
 
-  T eigenValueFromCell(plb::Cell<T, DESCRIPTOR> & cell);
 
-  void solidifyCells();
-  void prepareSolidification();
+  /**
+   * @brief Binding, step 1: flag (sv.solidify) the particles of this block's
+   * bulk (owned, no envelope copies) of cell types that bind and are within
+   * their binding distance of a binding node, at a shear rate in their
+   * window at their nearest node. Not collective; syncEnvelopes() then
+   * spreads the flags to the copies.
+   * @param[in] radius search radius around binding nodes [lattice nodes], at least the largest binding distance
+   * @return number of particles flagged
+   */
+  plint flagBindingParticles(PorousMedium & porous, plint radius);
+  /**
+   * @brief Binding, step 3: for every cell with a flagged vertex, deposit
+   * (if it is complete here) its nodes (CellMechanics::bindingMechanics(), or
+   * the node nearest its centroid if it encloses none) that lie in this
+   * block's bulk, and remove all its particles from this block. Not
+   * collective; the caller exchanges and refreshes the porous fields.
+   * @param[in,out] boundPerType cells bound, per type, counted by the block whose bulk holds their centroid
+   * @param[in,out] volume deposited solid volume [m^3]
+   */
+  void depositBoundCells(PorousMedium & porous, std::vector<plint> & boundPerType, double & volume);
+
+  /**
+   * @brief Transient binding: rebuild anchorNodes, the nodes of this block
+   * (bulk and envelope, not beyond a non-periodic side of the domain) that
+   * are not walls and not binding nodes and have a binding node among their
+   * six face neighbours, sorted. Face neighbours outside the block are not
+   * seen, so anchors on the outermost envelope layer can be missing. Not
+   * collective.
+   * @param[in] flags the binding flags of this block (PorousMedium::bindingNodes())
+   * @param[in] bindingNodes the binding nodes of this block (PorousMedium::bindingNodeList())
+   */
+  void rebuildAnchorNodes(const plb::ScalarField3D<int> & flags, const std::vector<plb::Dot3D> & bindingNodes);
+  /**
+   * @brief Transient binding: add the adhesion force of the active anchor
+   * nodes to sv.force_repulsion of every particle of this block (envelope
+   * copies included) of a cell type in the binding mode `tethered`: the
+   * attraction of every anchor within the tether range (tetherAttraction(),
+   * summed in anchor order) and the friction -gamma_t w sv.v, w the largest
+   * tetherFrictionWeight() of these anchors. An anchor is active for a cell
+   * type when its shear rate (evaluated here) is in the type's tether
+   * window. Not collective.
+   */
+  void applyAdhesionForce();
+  /**
+   * @brief Transient binding: set sv.tethered of the particles of this
+   * block's bulk (owned) of tethering cell types: within the tether range of
+   * an anchor that is active for their type (shear rates evaluated here).
+   * Not collective; syncEnvelopes() then takes the marks to the copies.
+   */
+  void markTetheredVertices();
+  /**
+   * @brief Transient binding, the arrest step: for every cell of a tethering
+   * type complete in this block, count its tethered vertices (sv.tethered)
+   * and average sv.v over its vertices (in vertex-ID order, so every block
+   * holding the cell decides alike). The arrest counter of vertex 0 is
+   * increased if the cell is tethered (at least minTetheredVertices) and
+   * slow (|mean v| < arrestSpeed), else set to 0; at arrestSteps the cell
+   * binds (sv.solidify). Counter and flag are written to the vertices this
+   * block owns. Not collective; needs synchronised envelopes and marks
+   * (markTetheredVertices()).
+   * @param[in,out] tetheredPerType tethered cells per type, counted by the block that owns their vertex 0
+   * @return number of particles flagged to bind
+   */
+  plint arrestTetheredCells(std::vector<plint> & tetheredPerType);
+  /// Transient binding: the anchor nodes (block-local, sorted; rebuildAnchorNodes()).
+  std::vector<plb::Dot3D> anchorNodes;
+  /// Transient binding: the shear rate [1/s] of each anchor node at its last
+  /// evaluation (0 when no tethering type restricts the shear rate).
+  std::vector<T> anchorShearRates;
 
   void setlocalDomain(plb::Box3D & localDomain_);
 
@@ -156,6 +239,8 @@ public:
   void outputCellIds(std::vector<std::vector<plint>> & output, pluint ctype, std::string & name);
   void outputForceInnerLink(plb::Box3D, std::vector<std::vector<T>> &, pluint, std::string &);
   void outputResTime(plb::Box3D, std::vector<std::vector<T>> &, pluint, std::string &);
+  /// The arrest counter of transient binding (sv.arrestCount) per vertex ("Arrest Count", dimensionless).
+  void outputArrestCount(plb::Box3D, std::vector<std::vector<T>> &, pluint, std::string &);
 
 
   void AddOutputMap();
@@ -170,9 +255,10 @@ public:
   static HemoCellFields * cellFields;
   pluint atomicBlockId;
   plb::BlockLattice3D<T, DESCRIPTOR> * atomicLattice = 0;
-  plb::BlockLattice3D<T, CEPAC_DESCRIPTOR> * CEPAClattice = 0;
 
   std::vector<plint> neighbours;
+  /// Wall-repulsion nodes (populateBoundaryParticles()), block-local lattice
+  /// coordinates from -1 to n per axis.
   std::vector<plb::Dot3D> boundaryParticles;
   pluint envelopeSize;
   pluint getsize() { return particles.size(); }
@@ -217,11 +303,16 @@ private:
   /// for removal by spreadParticleForce(); warns for the first one (count 0).
   void dropNonFiniteParticle(HemoCellParticle & particle, plint & count);
 
-  /// Particles binned per lattice node; valid only while pg_up_to_date is
-  /// true (any change to `particles` invalidates it, see update_pg()).
+  /// Particles binned per lattice node, the lattice block and one layer
+  /// around it; valid only while pg_up_to_date is true (any change to
+  /// `particles` invalidates it, see update_pg()).
   ParticleGrid particleGrid;
 
   std::vector<hemo::Array<T, 3> *> allocated_for_output;
+  /// Scratch of applyAdhesionForce(): the friction weight of each particle.
+  std::vector<T> frictionWeights;
+  /// Evaluate anchorShearRates if a tethering type restricts the shear rate.
+  void refreshAnchorShearRates();
 
 public:
   const std::vector<std::vector<unsigned int>> & get_particles_per_type();
@@ -244,8 +335,6 @@ public:
   plb::Box3D localDomain;
 
   //These should be edited through the helper/solidifyField.h functions
-  std::set<plb::Dot3D> bindingSites;
-  plb::ScalarField3D<bool> * bindingField = 0;
 };
 
 }

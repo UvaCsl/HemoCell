@@ -134,3 +134,48 @@ TEST(ParticleGrid, NearestNodeRoundsNegativeCoordinatesDown) {
   for (unsigned int n = 0; n < 3 * 3 * 3; n++) { total += grid.count(n); }
   EXPECT_EQ(total, 0u);
 }
+
+// With a margin the grid also bins the particles of the layers around the
+// block, in block-local node coordinates (negative below the block).
+TEST(ParticleGrid, MarginBinsTheLayersAroundTheBlock) {
+  std::vector<HemoCellParticle> particles;
+  particles.push_back(makeParticle(9.4, 5.0, 3.0, 0));  // local x = -0.6: node -1
+  particles.push_back(makeParticle(14.4, 8.0, 6.0, 1)); // local (4.4, 3, 3): node (4, 3, 3) = n
+  particles.push_back(makeParticle(15.6, 5.0, 3.0, 2)); // local x = 5.6: node 6, beyond the margin
+  hemo::ParticleGrid grid;
+  grid.build(particles, plb::Dot3D(10, 5, 3), 4, 4, 4, 1);
+  EXPECT_EQ(grid.getMargin(), 1);
+  EXPECT_EQ(grid.count(grid.index(-1, 0, 0)), 1u);
+  EXPECT_EQ(grid.count(grid.index(4, 3, 3)), 1u);
+  unsigned int binned = 0;
+  for (plb::plint x = -1; x <= 4; x++) {
+    for (plb::plint y = -1; y <= 4; y++) {
+      for (plb::plint z = -1; z <= 4; z++) { binned += grid.count(grid.index(x, y, z)); }
+    }
+  }
+  EXPECT_EQ(binned, 2u);
+}
+
+// Every pair within one node of each other is found, also on the upper faces
+// of the grid and with a partner in the margin (formerly pairs within the
+// upper faces were skipped).
+TEST(ParticleGrid, RepulsionReachesTheUpperFacesAndTheMargin) {
+  const T r_const = 1.0, r_cutoff = 0.9;
+  std::vector<HemoCellParticle> particles;
+  particles.push_back(makeParticle(3.0, 3.0, 1.0, 0));  // node (3, 3, 1): upper x and y faces of a 4^3 grid
+  particles.push_back(makeParticle(3.0, 3.0, 1.6, 1));  // node (3, 3, 2): same faces
+  particles.push_back(makeParticle(0.2, 1.0, 1.0, 2));  // node (0, 1, 1)
+  particles.push_back(makeParticle(-0.4, 1.0, 1.0, 3)); // node (-0.4 rounds to 0): (0, 1, 1)
+  particles.push_back(makeParticle(1.0, 0.0, 1.0, 4));  // node (1, 0, 1)
+  particles.push_back(makeParticle(1.0, -0.6, 1.0, 5)); // node (1, -1, 1): in the margin
+  hemo::ParticleGrid grid;
+  grid.build(particles, plb::Dot3D(0, 0, 0), 4, 4, 4, 1);
+  hemo::computePairRepulsion(resetRepulsion(particles), grid, r_const, r_cutoff);
+  EXPECT_NEAR(norm3(particles[0].sv.force_repulsion), r_const * r_cutoff / 0.6, 1e-9);
+  EXPECT_NEAR(norm3(particles[2].sv.force_repulsion), r_const * r_cutoff / 0.6, 1e-9);
+  EXPECT_NEAR(norm3(particles[4].sv.force_repulsion), r_const * r_cutoff / 0.6, 1e-9);
+  for (int d = 0; d < 3; d++) {
+    EXPECT_NEAR(particles[0].sv.force_repulsion[d] + particles[1].sv.force_repulsion[d], 0.0, 1e-12);
+    EXPECT_NEAR(particles[4].sv.force_repulsion[d] + particles[5].sv.force_repulsion[d], 0.0, 1e-12);
+  }
+}

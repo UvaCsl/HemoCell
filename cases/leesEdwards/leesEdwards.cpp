@@ -37,8 +37,7 @@ int main(int argc, char * argv[]) {
   hemocell.lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(
       defaultMultiBlockPolicy3D().getMultiBlockManagement(nx, ny, nz, extendedEnvelopeWidth),
       defaultMultiBlockPolicy3D().getBlockCommunicator(), defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-      new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(), hemo::newFluidDynamics(*hemocell.cfg));
 
   hemocell.lattice->toggleInternalStatistics(false);
   LeesEdwardsBC<T, DESCRIPTOR> LEbc(*hemocell.lattice, param::shearrate_lbm, dt, &hemocell.LEcurrentDisplacement);

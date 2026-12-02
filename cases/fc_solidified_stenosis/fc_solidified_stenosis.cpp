@@ -27,7 +27,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "cellInfo.h"
 #include "fluidInfo.h"
 #include "particleInfo.h"
-#include "bindingField.h"
 #include "preInlet.h"
 #include <fenv.h>
 
@@ -156,8 +155,7 @@ int main(int argc, char * argv[]) {
   hemocell.lattice = new MultiBlockLattice3D<double, DESCRIPTOR>(
       management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
       defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      defaultMultiBlockPolicy3D().getMultiCellAccess<double, DESCRIPTOR>(),
-      new GuoExternalForceBGKdynamics<double, DESCRIPTOR>(1.0 / param::tau));
+      defaultMultiBlockPolicy3D().getMultiCellAccess<double, DESCRIPTOR>(), hemo::newFluidDynamics(*hemocell.cfg));
 
   //Set up boundaries (to help preinlet creation)
   Box3D topChannel(0, nx - 1, ny - 1, ny - 1, 0, nz - 1);
@@ -214,20 +212,20 @@ int main(int argc, char * argv[]) {
   hemocell.setOutputs("RBC", outputs);
   hemocell.setOutputs("PLT", outputs);
 
-  outputs = {OUTPUT_VELOCITY,    OUTPUT_DENSITY,      OUTPUT_FORCE,    OUTPUT_SHEAR_RATE,
-             OUTPUT_STRAIN_RATE, OUTPUT_SHEAR_STRESS, OUTPUT_BOUNDARY, OUTPUT_BINDING_SITES};
+  outputs = {OUTPUT_VELOCITY,     OUTPUT_DENSITY,  OUTPUT_FORCE,         OUTPUT_SHEAR_RATE,     OUTPUT_STRAIN_RATE,
+             OUTPUT_SHEAR_STRESS, OUTPUT_BOUNDARY, OUTPUT_BINDING_SITES, OUTPUT_SOLID_FRACTION, OUTPUT_CLOT_WALL};
   hemocell.setFluidOutputs(outputs);
 
-  //Define binding sites
   if (!hemocell.partOfpreInlet) {
     Box3D bb = hemocell.lattice->getBoundingBox();
     Box3D outlet(bb.x1, bb.x1, bb.y0, bb.y1, bb.z0, bb.z1); // a plane, as addPressureBoundary0P() requires
     OnLatticeBoundaryCondition3D<T, DESCRIPTOR> * boundary =
         new BoundaryConditionInstantiator3D<T, DESCRIPTOR, WrappedZouHeBoundaryManager3D<T, DESCRIPTOR>>();
     boundary->addPressureBoundary0P(outlet, *hemocell.lattice, boundary::density);
-    Box3D bindingbox = hemocell.lattice->getBoundingBox();
-    hemocell.cellfields->populateBindingSites(&bindingbox);
   }
+  // Binding sites: every wall node next to fluid (collective; the pre-inlet ranks hold no part of the domain).
+  // Platelets bind there and then to the deposit (config.xml, <porousMedium>).
+  hemocell.cellfields->populateBindingSites();
 
 
   //loading the cellfield

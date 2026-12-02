@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="980" viewBox="0 0 880 980" role="img" aria-labelledby="title desc">
+<title id="title">How the parts of the HemoCell thrombus model couple</title>
+<desc id="desc">Coupling of the thrombus model. The fluid lattice exchanges forces and velocities with the cells through the immersed boundary method and gives its velocity to the passive scalars. Scalars and reaction rules exchange concentrations and rates. Reaction rules deposit solid fraction into the porous medium, which gives back solid fractions for release rules. The porous medium sets the fluid's Darcy resistance and its clot walls, gives the binding step its binding nodes and anchors, gives the cells repulsive dense nodes and gives the scalars their clot walls and binding-site fluxes. Binding reads cell vertices, applies adhesion forces, removes bound cells and deposits their volume into the porous medium. Binding and reaction rules read the fluid's local shear rate.</desc>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="#3b4656"/></marker></defs>
+<rect width="880" height="980" fill="#ffffff"/>
+<g id="cells" transform="translate(20,20)">
+<rect width="300" height="180" rx="8" fill="#fbf5f5"/>
+<path d="M0 126 H300 V172 Q300 180 292 180 H8 Q0 180 0 172 Z" fill="#f3e0e2"/>
+<line x1="0" y1="126" x2="300" y2="126" stroke="#daa1a8" stroke-width="1"/>
+<rect width="300" height="180" rx="8" fill="none" stroke="#ad2f3d" stroke-width="1.5"/>
+<text x="16" y="30" fill="#ad2f3d" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="16" font-weight="600">Cells</text>
+<text x="16" y="49" fill="#566174" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="10.5">core/hemoCellParticleField · mechanics/</text>
+<text class="fit" x="16" y="74" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Triangulated membranes; vertex = particle</text>
+<text class="fit" x="16" y="92" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Membrane forces: CellMechanics models</text>
+<text class="fit" x="16" y="110" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Repelled by walls and dense porous nodes</text>
+<text class="fit" x="16" y="148" fill="#17202c" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11" font-weight="500">IBM, 2-point (trilinear) kernel</text>
+<text class="fit" x="16" y="166" fill="#17202c" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11" font-weight="500">x += u·dt, forward Euler</text>
+</g>
+<g id="fluid" transform="translate(450,20)">
+<rect width="300" height="180" rx="8" fill="#f4f7fb"/>
+<path d="M0 126 H300 V172 Q300 180 292 180 H8 Q0 180 0 172 Z" fill="#dfe8f2"/>
+<line x1="0" y1="126" x2="300" y2="126" stroke="#9fbad9" stroke-width="1"/>
+<rect width="300" height="180" rx="8" fill="none" stroke="#2a66aa" stroke-width="1.5"/>
+<text x="16" y="30" fill="#2a66aa" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="16" font-weight="600">Fluid</text>
+<text x="16" y="49" fill="#566174" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="10.5">core/porousDynamics · hemoDescriptors.h</text>
+<text class="fit" x="16" y="74" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">D3Q19 populations, force and α per node</text>
+<text class="fit" x="16" y="92" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Darcy drag −α·u in porous nodes</text>
+<text class="fit" x="16" y="110" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Provides u and the local shear rate</text>
+<text class="fit" x="16" y="148" fill="#17202c" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11" font-weight="500">LBM, BGK collision + Guo forcing</text>
+<text class="fit" x="16" y="166" fill="#17202c" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11" font-weight="500">Darcy drag implicit (Guo–Darcy)</text>
+</g>
+<g id="scalars" transform="translate(450,780)">
+<rect width="300" height="180" rx="8" fill="#f3f8f8"/>
+<path d="M0 126 H300 V172 Q300 180 292 180 H8 Q0 180 0 172 Z" fill="#dbebe9"/>
+<line x1="0" y1="126" x2="300" y2="126" stroke="#94c3bc" stroke-width="1"/>
+<rect width="300" height="180" rx="8" fill="none" stroke="#127a6b" stroke-width="1.5"/>
+<text x="16" y="30" fill="#127a6b" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="16" font-weight="600">Passive scalars</text>
+<text x="16" y="49" fill="#566174" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="10.5">helper/scalarTransport</text>
+<text class="fit" x="16" y="74" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Concentration c<tspan dy="3.6" font-size="9.0">k</tspan><tspan dy="-3.6"> per node and species</tspan></text>
+<text class="fit" x="16" y="92" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Advected by u, diffuses; sources and BCs</text>
+<text class="fit" x="16" y="110" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Clot walls: diffusion only, factor × D</text>
+<text class="fit" x="16" y="148" fill="#17202c" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11" font-weight="500">explicit finite volume, every N<tspan dy="3.3" font-size="8.25">s</tspan></text>
+<text class="fit" x="16" y="166" fill="#17202c" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11" font-weight="500">TVD limiter (MC); central diffusion</text>
+</g>
+<g id="binding" transform="translate(20,400)">
+<rect width="300" height="180" rx="8" fill="#f6f8f3"/>
+<path d="M0 126 H300 V172 Q300 180 292 180 H8 Q0 180 0 172 Z" fill="#e6eadc"/>
+<line x1="0" y1="126" x2="300" y2="126" stroke="#b2bf96" stroke-width="1"/>
+<rect width="300" height="180" rx="8" fill="none" stroke="#557016" stroke-width="1.5"/>
+<text x="16" y="30" fill="#557016" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="16" font-weight="600">Platelet binding</text>
+<text x="16" y="49" fill="#566174" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="10.5">hemoCellParticleField · tetherLaw.h</text>
+<text class="fit" x="16" y="74" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">direct: a vertex near a binding node</text>
+<text class="fit" x="16" y="92" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">tethered: held at anchors, binds once slow</text>
+<text class="fit" x="16" y="110" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Bound cell removed, its volume deposited</text>
+<text class="fit" x="16" y="148" fill="#17202c" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11" font-weight="500">F = 4k<tspan dy="3.3" font-size="8.25">t</tspan><tspan dy="-3.3">(d/r</tspan><tspan dy="3.3" font-size="8.25">t</tspan><tspan dy="-3.3">)(1 − d/r</tspan><tspan dy="3.3" font-size="8.25">t</tspan><tspan dy="-3.3">)</tspan></text>
+<text class="fit" x="16" y="166" fill="#17202c" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11" font-weight="500">owner decides; mesh ray casting</text>
+<g transform="translate(182,14)"><rect width="104" height="20" rx="10" fill="#e1eaf3" stroke="#2a66aa" stroke-width="1"/><text x="52" y="14" text-anchor="middle" fill="#2a66aa" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11" font-weight="500">reads shear rate</text></g>
+</g>
+<g id="porous" transform="translate(450,400)">
+<rect width="300" height="180" rx="8" fill="#faf7f3"/>
+<path d="M0 126 H300 V172 Q300 180 292 180 H8 Q0 180 0 172 Z" fill="#efe6db"/>
+<line x1="0" y1="126" x2="300" y2="126" stroke="#cfb593" stroke-width="1"/>
+<rect width="300" height="180" rx="8" fill="none" stroke="#955a10" stroke-width="1.5"/>
+<text x="16" y="30" fill="#955a10" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="16" font-weight="600">Porous medium</text>
+<text x="16" y="49" fill="#566174" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="10.5">helper/porousMedium</text>
+<text class="fit" x="16" y="74" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Solid fraction φ<tspan dy="3.6" font-size="9.0">m</tspan><tspan dy="-3.6"> per node and component</tspan></text>
+<text class="fit" x="16" y="92" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Permeability K<tspan dy="3.6" font-size="9.0">m</tspan><tspan dy="-3.6">(φ</tspan><tspan dy="3.6" font-size="9.0">m</tspan><tspan dy="-3.6">) gives resistance α</tspan></text>
+<text class="fit" x="16" y="110" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">α ≥ α<tspan dy="3.6" font-size="9.0">wall</tspan><tspan dy="-3.6">: becomes a clot wall (one way)</tspan></text>
+<text class="fit" x="16" y="148" fill="#17202c" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11" font-weight="500">α = ν·dt·Σ 1/K<tspan dy="3.3" font-size="8.25">m</tspan><tspan dy="-3.3">(φ</tspan><tspan dy="3.3" font-size="8.25">m</tspan><tspan dy="-3.3">)</tspan></text>
+<text class="fit" x="16" y="166" fill="#17202c" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11" font-weight="500">→ bounce-back at wall updates</text>
+</g>
+<g id="reactions" transform="translate(20,780)">
+<rect width="300" height="180" rx="8" fill="#f7f6fb"/>
+<path d="M0 126 H300 V172 Q300 180 292 180 H8 Q0 180 0 172 Z" fill="#e7e3f2"/>
+<line x1="0" y1="126" x2="300" y2="126" stroke="#b8abd9" stroke-width="1"/>
+<rect width="300" height="180" rx="8" fill="none" stroke="#6244aa" stroke-width="1.5"/>
+<text x="16" y="30" fill="#6244aa" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="16" font-weight="600">Reaction rules</text>
+<text x="16" y="49" fill="#566174" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="10.5">helper/reactionRules</text>
+<text class="fit" x="16" y="74" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Deposition, release, decay, conversion</text>
+<text class="fit" x="16" y="92" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Gates on c (step, Hill), shear windows</text>
+<text class="fit" x="16" y="110" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">Each node from its own state only</text>
+<text class="fit" x="16" y="148" fill="#17202c" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11" font-weight="500">explicit Euler, every N<tspan dy="3.3" font-size="8.25">r</tspan></text>
+<text class="fit" x="16" y="166" fill="#17202c" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11" font-weight="500">operator split; clamps c≥0, Σφ≤φ<tspan dy="3.3" font-size="8.25">max</tspan></text>
+<g transform="translate(182,14)"><rect width="104" height="20" rx="10" fill="#e1eaf3" stroke="#2a66aa" stroke-width="1"/><text x="52" y="14" text-anchor="middle" fill="#2a66aa" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11" font-weight="500">reads shear rate</text></g>
+</g>
+<line x1="322" y1="78" x2="446" y2="78" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="385" y="69" text-anchor="middle" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">spread forces</text>
+<line x1="448" y1="122" x2="324" y2="122" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="385" y="140" text-anchor="middle" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">interpolate u</text>
+<text x="385" y="104" text-anchor="middle" fill="#566174" font-family="'IBM Plex Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="10.5" font-weight="600" letter-spacing="1">IBM</text>
+<polyline points="752,100 800,100 800,870 754,870" fill="none" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="810" y="296" text-anchor="start" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">velocity u</text>
+<text x="810" y="310" text-anchor="start" fill="#566174" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11.5" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">every N<tspan dy="3.4" font-size="8.62">s</tspan></text>
+<line x1="130" y1="202" x2="130" y2="396" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="120" y="292" text-anchor="end" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">vertex x, v</text>
+<text x="120" y="306" text-anchor="end" fill="#566174" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11.5" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">tether marks</text>
+<line x1="190" y1="398" x2="190" y2="204" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="200" y="292" text-anchor="start" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">adhesion force</text>
+<text x="200" y="306" text-anchor="start" fill="#566174" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11.5" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">bound cell removed</text>
+<line x1="570" y1="398" x2="570" y2="204" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="560" y="282" text-anchor="end" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">resistance α</text>
+<text x="560" y="296" text-anchor="end" fill="#566174" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11.5" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">Darcy drag</text>
+<line x1="630" y1="398" x2="630" y2="204" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="640" y="312" text-anchor="start" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">clot walls</text>
+<text x="640" y="326" text-anchor="start" fill="#566174" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11.5" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">bounce-back</text>
+<line x1="464" y1="398" x2="306" y2="204" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="385" y="301" text-anchor="middle" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">dense nodes</text>
+<text x="385" y="315" text-anchor="middle" fill="#566174" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11.5" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">repel vertices</text>
+<line x1="322" y1="458" x2="446" y2="458" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="385" y="449" text-anchor="middle" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">deposit φ<tspan dy="3.6" font-size="9.0">b</tspan></text>
+<line x1="448" y1="502" x2="324" y2="502" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="385" y="521" text-anchor="middle" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">binding nodes</text>
+<text x="385" y="535" text-anchor="middle" fill="#566174" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11.5" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">anchors</text>
+<line x1="280" y1="778" x2="446" y2="562" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="372" y="640" text-anchor="end" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">dφ<tspan dy="3.6" font-size="9.0">m</tspan><tspan dy="-3.6">/dt</tspan></text>
+<text x="372" y="654" text-anchor="end" fill="#566174" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11.5" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">fibrin deposition</text>
+<line x1="492" y1="582" x2="323" y2="741" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="382" y="700" text-anchor="start" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">φ<tspan dy="3.6" font-size="9.0">m</tspan></text>
+<text x="382" y="714" text-anchor="start" fill="#566174" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11.5" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">release by deposits</text>
+<line x1="640" y1="582" x2="640" y2="776" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="650" y="672" text-anchor="start" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">clot walls,</text>
+<text x="650" y="686" text-anchor="start" fill="#566174" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11.5" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">binding-site fluxes</text>
+<line x1="448" y1="838" x2="324" y2="838" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="385" y="829" text-anchor="middle" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">concentrations c<tspan dy="3.6" font-size="9.0">k</tspan></text>
+<line x1="322" y1="882" x2="446" y2="882" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="385" y="901" text-anchor="middle" fill="#17202c" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">rates dc<tspan dy="3.6" font-size="9.0">k</tspan><tspan dy="-3.6">/dt</tspan></text>
+</svg>

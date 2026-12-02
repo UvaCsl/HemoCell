@@ -4,7 +4,7 @@
 HemoCell writes these files itself while it runs. Use this script for output of
 older HemoCell versions (or to rewrite the files). It writes, next to the hdf5/
 directory of an output directory, for every output name (cell type, Fluid,
-CEPAC, with _PRE for a pre-inlet):
+or another lattice field of older versions, with _PRE for a pre-inlet):
 
   <name>.<iteration>.xmf  one output step: a spatial collection of the blocks
   <name>.xmf              all steps: a temporal collection including the step files

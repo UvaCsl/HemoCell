@@ -30,6 +30,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 /* CORE libs */
 #include "hemoCellFields.h"
+#include "porousDynamics.h"
+#include "porousMedium.h"
+#include "reactionRules.h"
+#include "scalarTransport.h"
 
 /* IO */
 #include "loadBalancer.h"
@@ -167,11 +171,46 @@ public:
    */
   void setMaterialTimeScaleSeparation(std::string name, unsigned int separation);
 
-  //Enable solidify mechanics of a celltype
-  void enableSolidifyMechanics(std::string name) {
-    hlog << "(HemoCell) Enabling Solidify Mechanics for " << name << " mechanical model" << std::endl;
-    (*cellfields)[name]->doSolidifyMechanics = true;
-  }
+  /**
+   * @brief The porous medium (solid components, solid fractions, clot walls).
+   *
+   * Exists if the configuration has a `<porousMedium>` section, from
+   * initializeCellfield() on; fatal error otherwise. See PorousMedium.
+   */
+  PorousMedium & porous();
+
+  /**
+   * @brief The passive scalars (species transported by the fluid).
+   *
+   * Exist if the configuration has a `<scalars>` section, from
+   * initializeCellfield() on; fatal error otherwise. See ScalarTransport.
+   */
+  ScalarTransport & scalars();
+
+  /**
+   * @brief The reaction rules acting on the scalars and the solid fractions.
+   *
+   * Exist if the configuration has a `<reactions>` section, from
+   * initializeCellfield() on; fatal error otherwise. Rules of a case of its
+   * own are added with `reactions().addRule(new MyRule(...))`. See
+   * ReactionSystem.
+   */
+  ReactionSystem & reactions();
+
+  /**
+   * @brief Let the cells of type @p name bind (solidify): a cell with a vertex
+   * near a binding node, at a shear rate in its window, is removed and its
+   * volume deposited as solid fraction of a porous component (see
+   * HemoCellField::readBindingSettings() for the settings of its XML file).
+   * In the binding mode `tethered` (`<Binding><mode>`), the cell is first
+   * held by tethers to the anchor nodes next to binding nodes and binds once
+   * it has been tethered and slow for the arrest time; this needs wall
+   * repulsion (enableBoundaryParticles()), whose updates apply the adhesion.
+   * Needs a porous medium and `<parameters><enableSolidifyMechanics>1`; the
+   * binding step runs every setSolidifyTimeScaleSeperation() iterations.
+   * Not collective.
+   */
+  void enableSolidifyMechanics(std::string name);
 
   /**
    * @brief Interpolate the fluid velocity to the vertices (and synchronise the
@@ -186,7 +225,8 @@ public:
   /// equal to its interval.
   void setRepulsionTimeScaleSeperation(unsigned int separation);
 
-  /// Run the solidification step every `separation` iterations (default 1).
+  /// Run the binding step every `separation` iterations: a multiple of the
+  /// particle velocity update interval, whose value is the default (or 0).
   void setSolidifyTimeScaleSeperation(unsigned int separation);
 
   /// Interior viscosity: update the nodes near membranes every `separation`
@@ -233,8 +273,6 @@ public:
   /// Select the fluid fields written by writeOutput() (OUTPUT_* constants).
   void setFluidOutputs(std::vector<int> outputs);
 
-  /// Select the CEPAC fields written by writeOutput() (OUTPUT_* constants).
-  void setCEPACOutputs(std::vector<int> outputs);
 
   /**
    * @brief Set periodicity of the fluid and the particle field together.
@@ -276,7 +314,7 @@ public:
   /// Write output in SI units (default) or in lattice units.
   bool outputInSiUnits = true;
 
-  /// Write the selected cell, fluid and CEPAC fields (HDF5) and the cell CSV
+  /// Write the selected cell and fluid fields (HDF5) and the cell CSV
   /// summary for the current iteration. Collective; does not change the
   /// simulation state.
   void writeOutput();
@@ -314,23 +352,43 @@ public:
   ///Restructure the grid, has an optional argument to specify whether a checkpoint from this iteration is available, default is YES!
   void doRestructure(bool checkpoint_avail = true);
 
-  ///Initialize the fluid field with the given management, should be done after specifing the pre inlets and before initializing the cellfields
-  void initializeLattice(plb::MultiBlockManagement3D const & management);
+  /**
+   * @brief Create the fluid lattice (and, with a pre-inlet, the pre-inlet
+   * lattice) with the given management.
+   *
+   * Call it after specifying the pre-inlet and before initializeCellfield().
+   * The lattice parameters (param::lbm_*_parameters()) must be computed first.
+   * Collective.
+   * @param[in] management block structure of the domain
+   * @param[in] backgroundDynamics dynamics of every node, owned by the lattice
+   *            afterwards (the pre-inlet lattice gets a clone); by default
+   *            newFluidDynamics(*cfg): BGK with Guo forcing, with the implicit
+   *            Darcy drag (GuoDarcyBGKdynamics) if the configuration has a
+   *            `<porousMedium>` section
+   */
+  void initializeLattice(plb::MultiBlockManagement3D const & management,
+                         plb::Dynamics<T, DESCRIPTOR> * backgroundDynamics = nullptr);
 
   /**
    * @brief Create the fluid lattice of a voxelised geometry without a pre-inlet.
    *
    * The lattice gets the blocks of @p management (usually
-   * `voxelizedDomain->getMultiBlockManagement()`) and BGK dynamics with Guo
-   * forcing (relaxation time param::tau); the nodes where @p flagMatrix is 0
-   * become bounce-back walls. Periodicity and internal statistics are
-   * switched off and the fluid is at rest with density 1. Call
+   * `voxelizedDomain->getMultiBlockManagement()`) and the dynamics
+   * @p backgroundDynamics (by default newFluidDynamics(*cfg): BGK with Guo
+   * forcing and relaxation time param::tau, with the implicit Darcy drag if
+   * the configuration has a `<porousMedium>` section); the nodes where
+   * @p flagMatrix is 0 become bounce-back walls. Periodicity and internal
+   * statistics are switched off and the fluid is at rest with density 1. Call
    * `lattice->initialize()` afterwards, after adding any further boundary
    * conditions or periodicity. The lattice parameters (param::lbm_*_parameters())
    * must be computed first. Collective.
+   * @param[in] management block structure of the domain
+   * @param[in] flagMatrix 0 for wall nodes, otherwise fluid
+   * @param[in] backgroundDynamics owned by the lattice afterwards
    */
   void initializeLatticeFromFlagMatrix(plb::MultiBlockManagement3D const & management,
-                                       plb::MultiScalarField3D<int> & flagMatrix);
+                                       plb::MultiScalarField3D<int> & flagMatrix,
+                                       plb::Dynamics<T, DESCRIPTOR> * backgroundDynamics = nullptr);
 
   PreInlet * preInlet = 0;
 
@@ -364,6 +422,10 @@ private:
 
   /// To be run right before the first iteration, all checking should move here
   void sanityCheck();
+  /// Part of sanityCheck() for transient binding: wall repulsion, the
+  /// fluid envelope, the arrest steps (set here) and the friction bound of
+  /// every tethering cell type; logs their settings. Fatal on a violation.
+  void checkTethering();
   /// Checked in iteration, do sanity check when not yet done
   bool sanityCheckDone = false;
 };

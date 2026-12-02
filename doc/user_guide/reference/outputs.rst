@@ -22,8 +22,8 @@ Each ``writeOutput()`` writes, in the output directory (``tmp/`` by default):
 
 ``hdf5/<iteration>/<name>.<iteration>.p.<block>.h5``
    One file per atomic block for every cell type (``<name>`` is the cell type,
-   without a directory part), the fluid (``Fluid``) and the CEPAC field
-   (``CEPAC``); ``_PRE`` is appended in a pre-inlet. Datasets are single
+   without a directory part) and the fluid (``Fluid``; the scalars are
+   datasets in these files); ``_PRE`` is appended in a pre-inlet. Datasets are single
    precision (the triangle and inner-link lists are integers), byte-shuffled
    and deflate-compressed. The attributes hold ``dx``, ``dt`` and the
    ``iteration``.
@@ -99,7 +99,8 @@ Pass these to ``setOutputs(name, {...})``.
      - Inner-link force contribution (models with internal structure).
    * - ``OUTPUT_FORCE_REPULSION``
      - Repulsion force contribution (requires repulsion enabled), as computed
-       at the last repulsion update.
+       at the last repulsion update. With transient binding it includes the
+       adhesion (attraction and friction) of tethering cell types.
    * - ``OUTPUT_INNER_LINKS``
      - The inner-edge connectivity of the cell.
    * - ``OUTPUT_CELL_ID``
@@ -110,13 +111,17 @@ Pass these to ``setOutputs(name, {...})``.
      - The id of each vertex.
    * - ``OUTPUT_RES_TIME``
      - Residence time of the cell in the domain.
+   * - ``OUTPUT_ARREST_COUNT``
+     - Transient binding: the arrest counter of the cell, the consecutive
+       binding steps at which it was tethered and slow (dimensionless, the
+       same for every vertex of a cell; 0 for cell types that do not tether).
+       Dataset ``Arrest Count``. See :ref:`concepts/binding:Transient binding`.
 
 .. note::
 
-   ``OUTPUT_BINDING_SITES`` and ``OUTPUT_INTERIOR_POINTS`` are also defined and
-   relate to the binding/solidification and interior-viscosity features
-   respectively. They are only meaningful when those features are enabled; verify
-   against the model you use before relying on them.
+   ``OUTPUT_INTERIOR_POINTS`` is also defined and relates to the
+   interior-viscosity feature. It is only meaningful when that feature is
+   enabled; verify against the model you use before relying on it.
 
 Fluid outputs
 -------------
@@ -132,8 +137,7 @@ Pass these to ``setFluidOutputs({...})``.
    * - ``OUTPUT_VELOCITY``
      - Fluid velocity field.
    * - ``OUTPUT_DENSITY``
-     - Fluid density field (kg/m\ :sup:`3` in SI output; for the CEPAC field
-       the transported concentration, unscaled).
+     - Fluid density field (kg/m\ :sup:`3` in SI output).
    * - ``OUTPUT_FORCE``
      - Total force field acting on the fluid: the external (body) force plus
        the force spread from the immersed cells. Writing it leaves the
@@ -153,6 +157,36 @@ Pass these to ``setFluidOutputs({...})``.
      - Number density of cells mapped onto the fluid grid, one dataset
        ``CellDensity_<name>`` per cell type: the number of vertices nearest to
        each node, times the volume fraction of a vertex in SI output.
+   * - ``OUTPUT_SOLID_FRACTION``
+     - Porous medium: the solid fraction of every component, one dataset
+       ``SolidFraction_<name>`` per component (dimensionless, 0 to 1).
+   * - ``OUTPUT_PERMEABILITY``
+     - Porous medium, computed from the solid fractions: SI output dataset
+       ``Permeability``, ``K = nu dt / alpha`` [m\ :sup:`2`], infinite in free
+       fluid and 0 in walls; lattice-unit output dataset ``Resistance``,
+       ``alpha``, 1e9 in walls.
+   * - ``OUTPUT_CLOT_WALL``
+     - Porous medium: 1 in clot walls (nodes converted into bounce-back
+       walls), else 0 (``OUTPUT_BOUNDARY`` shows every wall).
+   * - ``OUTPUT_SCALARS``
+     - Passive scalars: the concentration of every species, one dataset
+       ``Scalar_<name>`` per species (the same in SI and lattice-unit
+       output; see :ref:`scalars`). Needs a ``<scalars>`` section (a fatal
+       error at the first iteration otherwise).
+   * - ``OUTPUT_BINDING_SITES``
+     - Porous medium: 1 in binding nodes (wall binding sites and nodes whose
+       binding components reach ``<bindingSolidFraction>``, see
+       :ref:`binding`), else 0. Dataset ``BindingSites``.
+
+The porous-medium outputs need a ``<porousMedium>`` section (a fatal error at
+the first iteration otherwise); a pre-inlet writes none of them.
+
+With binding enabled, ``writeOutput()`` also appends a line to
+``csv/bound_cells.csv``: ``iteration``, ``time`` [s], ``bound_<type>`` (cells
+of each type bound since the start), ``deposited_volume`` [m\ :sup:`3`] and
+``volume_<component>`` (solid volume of each porous component,
+[m\ :sup:`3`]), and with transient binding ``tethered_<type>`` for each
+tethering cell type (cells tethered at the last binding step).
 
 .. tip::
 

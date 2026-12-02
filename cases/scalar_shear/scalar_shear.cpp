@@ -52,17 +52,10 @@ int main(int argc, char * argv[]) {
   param::lbm_pipe_parameters((*cfg), nx);
   param::printParameters();
 
-  //TODO calculate either here or from diffusion config in Parameters
-  //  double Dp = 0; //0.25e-4;
-  //  double D  = Dp * param::dt / (param::dx * param::dx);
-  //  param::tau_CEPAC = ( 3. * D ) + 0.5; //param::tau;
-  //  param::tau_CEPAC = param::tau;
-
   hemocell.lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(
       defaultMultiBlockPolicy3D().getMultiBlockManagement(nx, ny, nz, (*cfg)["domain"]["fluidEnvelope"].read<int>()),
       defaultMultiBlockPolicy3D().getBlockCommunicator(), defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-      new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(), hemo::newFluidDynamics(*hemocell.cfg));
 
   hemocell.lattice->toggleInternalStatistics(false);
   hemocell.lattice->periodicity().toggle(0, true);
@@ -91,6 +84,8 @@ int main(int argc, char * argv[]) {
 
   hemocell.addCellType<PltSimpleModel>("PLT", ELLIPSOID_FROM_SPHERE);
   hemocell.setMaterialTimeScaleSeparation("PLT", (*cfg)["ibm"]["stepMaterialEvery"].read<int>());
+  // Binding is enabled, but this case defines no binding sites (see cases/solidify_example,
+  // populateBindingSites()), so platelets do not bind.
   hemocell.enableSolidifyMechanics("PLT");
 
   hemocell.setParticleVelocityUpdateTimeScaleSeparation((*cfg)["ibm"]["stepParticleEvery"].read<int>());
@@ -100,39 +95,26 @@ int main(int argc, char * argv[]) {
   hemocell.setOutputs("RBC", outputs);
   hemocell.setOutputs("PLT", outputs);
 
-  outputs = {OUTPUT_VELOCITY, OUTPUT_DENSITY, OUTPUT_FORCE, OUTPUT_SHEAR_RATE, OUTPUT_STRAIN_RATE, OUTPUT_SHEAR_STRESS};
+  outputs = {OUTPUT_VELOCITY,    OUTPUT_DENSITY,      OUTPUT_FORCE,  OUTPUT_SHEAR_RATE,
+             OUTPUT_STRAIN_RATE, OUTPUT_SHEAR_STRESS, OUTPUT_SCALARS};
   hemocell.setFluidOutputs(outputs);
-  outputs = {OUTPUT_DENSITY};
-  hemocell.setCEPACOutputs(outputs);
 
   //Boundary Conditions
-  plb::initializeAtEquilibrium(*hemocell.cellfields->CEPACfield, (*hemocell.cellfields->CEPACfield).getBoundingBox(),
-                               0.0, {0.0, 0.0, 0.0});
-
   Box3D topChannel(0, nx - 1, 0, ny - 1, nz - 1, nz - 1);
   Box3D bottomChannel(0, nx - 1, 0, ny - 1, 0, 0);
   OnLatticeBoundaryCondition3D<T, DESCRIPTOR> * boundaryCondition = createLocalBoundaryCondition3D<T, DESCRIPTOR>();
-  OnLatticeAdvectionDiffusionBoundaryCondition3D<T, CEPAC_DESCRIPTOR> * ADboundaryCondition =
-      createLocalAdvectionDiffusionBoundaryCondition3D<T, CEPAC_DESCRIPTOR>();
 
   boundaryCondition->setVelocityConditionOnBlockBoundaries(*hemocell.lattice, topChannel);
   setBoundaryVelocity(*hemocell.lattice, topChannel, plb::Array<T, 3>(velocity_max_lbm, 0, 0));
 
   defineDynamics(*hemocell.lattice, bottomChannel, new BounceBack<T, DESCRIPTOR>(1.));
 
-  //  ADboundaryCondition->addTemperatureBoundary2P(bottomChannel, *hemocell.cellfields->CEPACfield);
-  //  setBoundaryDensity(*hemocell.cellfields->CEPACfield,bottomChannel,0.0);
-
-  //  ADboundaryCondition->addTemperatureBoundary2P(topChannel, *hemocell.cellfields->CEPACfield);
-  //  setBoundaryDensity(*hemocell.cellfields->CEPACfield,topChannel,0.0);
-
-  //3 by 3 source on bottom of channel
-  Box3D CEPACsource(1, 4, (ny / 2 - 2), (ny / 2) - 2, 4, 8); //((nx/2)-1,(nx/2)+1,(ny/2)-2,(ny/2)+2, 2, 2);
-  ADboundaryCondition->addTemperatureBoundary2N(CEPACsource, *hemocell.cellfields->CEPACfield);
-  setBoundaryDensity(*hemocell.cellfields->CEPACfield, CEPACsource, 0.05);
+  // A region held at a fixed concentration (config.xml, <scalars>), carried by the shear flow.
+  const plb::Box3D source(1, 4, ny / 2 - 2, ny / 2 - 2, 4, 8);
+  hemocell.scalars().addFixedRegion(hemocell.scalars().species("agonist"), source,
+                                    (*cfg)["parameters"]["sourceConcentration"].read<T>());
 
   hemocell.lattice->initialize();
-  hemocell.cellfields->CEPACfield->initialize();
 
   hemocell.enableBoundaryParticles((*cfg)["domain"]["kRep"].read<T>(), (*cfg)["domain"]["BRepCutoff"].read<T>(),
                                    (*cfg)["ibm"]["stepMaterialEvery"].read<int>());

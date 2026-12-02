@@ -124,7 +124,6 @@ void Parameters::reset() {
 #endif
   ef_lbm = 0.0;
   pipe_radius = 0.0;
-  tau_CEPAC = 0.0;
 }
 
 T Parameters::dt = 0.0;
@@ -147,7 +146,4 @@ T Parameters::ef_lbm = 0.0;
 T Parameters::f_limit = 0.0;
 #endif
 T Parameters::pipe_radius = 0.0;
-
-T Parameters::tau_CEPAC = 0.0;
-
 }

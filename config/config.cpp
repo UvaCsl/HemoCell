@@ -78,6 +78,11 @@ Config::~Config() {
    * this["parameters"]["etc"]
    * Also hide the read() semantics, so it either returns a 
    */
+const tinyxml2::XMLElement * Config::hemocellElement() const {
+  return checkpointed ? orig->FirstChildElement("Checkpoint")->FirstChildElement("hemocell")
+                      : orig->FirstChildElement("hemocell");
+}
+
 XMLElement Config::operator[](string name) const {
   // Set our direct access
   if (checkpointed) {
@@ -206,7 +211,6 @@ ConfigValues global;
 void resetGlobalConfigValues() {
   const ConfigValues defaults;
   global.cellsDeletedInfo = defaults.cellsDeletedInfo;
-  global.enableCEPACfield = defaults.enableCEPACfield;
   global.enableSolidifyMechanics = defaults.enableSolidifyMechanics;
   global.enableInteriorViscosity = defaults.enableInteriorViscosity;
   global.checkpointDirectory = defaults.checkpointDirectory;
@@ -217,16 +221,17 @@ void loadGlobalConfigValues(hemo::Config * cfg) {
   try {
     global.cellsDeletedInfo = (*cfg)["verbose"]["cellsDeletedInfo"].read<int>();
   } catch (std::invalid_argument & e) {}
+  // The former advection-diffusion lattice was replaced by <scalars>; its switch is refused.
+  bool removedScalarLattice = false;
   try {
-    global.enableCEPACfield = (*cfg)["parameters"]["enableCEPACfield"].read<int>();
+    removedScalarLattice = (*cfg)["parameters"]["enableCEPACfield"].read<int>() != 0;
   } catch (std::invalid_argument & e) {}
+  if (removedScalarLattice) {
+    fatal("(Config) <parameters><enableCEPACfield> was removed: passive scalars are now a <scalars> section "
+          "(hemo::ScalarTransport, see the user guide, Concepts: Passive scalars).");
+  }
   try {
     global.enableSolidifyMechanics = (*cfg)["parameters"]["enableSolidifyMechanics"].read<int>();
-#ifndef SOLIDIFY_MECHANICS
-    if (global.enableSolidifyMechanics) {
-      fatal("(Config) enableSolidifyMechanics needs a library built with SOLIDIFY_MECHANICS.");
-    }
-#endif
   } catch (std::invalid_argument & e) {}
 }
 

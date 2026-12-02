@@ -459,6 +459,22 @@ diff -ruN a/src/dataProcessors/dataInitializerFunctional3D.h b/src/dataProcessor
  /** \file
   * Functionals for domain initialization -- header file.
   */
+diff -ruN a/src/io/mpiParallelIO.cpp b/src/io/mpiParallelIO.cpp
+--- a/src/io/mpiParallelIO.cpp	2022-06-13 13:12:01.000000000 +0200
++++ b/src/io/mpiParallelIO.cpp	2026-11-29 14:41:34.795112896 +0100
+@@ -171,8 +171,10 @@
+                 int fSeekVal = fseeko64(fp, nextOffset + globalOffset, SEEK_SET);
+ #endif
+                 errorFlag = fSeekVal != 0;
+-                if (!errorFlag) {
+-                    plint numWritten = (plint)fwrite(&data[iBlock][0], 1, data[iBlock].size(), fp);
++                // An empty block (e.g. a particle block without particles)
++                // writes nothing; &data[iBlock][0] would index an empty vector.
++                if (!errorFlag && !data[iBlock].empty()) {
++                    plint numWritten = (plint)fwrite(data[iBlock].data(), 1, data[iBlock].size(), fp);
+                     errorFlag = numWritten != (plint)data[iBlock].size();
+                 }
+             }
 diff -ruN a/src/latticeBoltzmann/latticeTemplates.h b/src/latticeBoltzmann/latticeTemplates.h
 --- a/src/latticeBoltzmann/latticeTemplates.h	2022-06-13 13:12:01.000000000 +0200
 +++ b/src/latticeBoltzmann/latticeTemplates.h	2026-08-01 14:33:38.495690953 +0200

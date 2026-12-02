@@ -30,8 +30,12 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "meshMetrics.h"
 #include "meshGeneratingFunctions.h"
 #include "cellInfo.h"
+#include "porousMedium.h"
+#include "xmlChecks.h"
+#include "hemocell.h"
 
 #include <climits>
+#include <limits>
 
 using namespace std;
 using namespace plb;
@@ -187,3 +191,137 @@ plb::MultiBlockLattice3D<T, DESCRIPTOR> * HemoCellField::getFluidField3D() {
 plb::TriangularSurfaceMesh<T> & HemoCellField::getMesh() {
   return *meshElement;
 }
+
+namespace hemo {
+void HemoCellField::readBindingSettings(PorousMedium & porous) {
+  XMLElement material = mechanics->cfg["MaterialModel"];
+  auto has = [&material](const char * name) { return material.getOrig()->FirstChildElement(name) != nullptr; };
+  auto read = [&material, this](const char * name) {
+    try {
+      return material[name].read<T>();
+    } catch (const std::invalid_argument & e) { fatal("(Binding) ", name, " of ", this->name, ": ", e.what()); }
+  };
+  const std::string who = "(Binding) " + name + ":";
+  binding.mode = Binding::Direct;
+  if (has("Binding")) {
+    XMLElement block = material["Binding"];
+    xmlChecks::checkChildren(block,
+                             {"mode", "tetherForce", "tetherRange", "tetherFriction", "tetherShearMin",
+                              "tetherShearMax", "minTetheredVertices", "arrestSpeed", "arrestTime"},
+                             who.c_str());
+    const std::string mode = xmlChecks::readOptional<std::string>(block, "mode", "direct", who.c_str());
+    if (mode == "tethered") {
+      binding.mode = Binding::Tethered;
+    } else if (mode != "direct") {
+      fatal(who, " <Binding><mode> must be direct or tethered, not ", mode, ".");
+    }
+    if (binding.mode == Binding::Tethered) {
+      readTetherSettings(block);
+    } else {
+      for (tinyxml2::XMLElement * child = block.getOrig()->FirstChildElement(); child;
+           child = child->NextSiblingElement()) {
+        if (std::string(child->Name()) != "mode") {
+          hlog << "(Binding) WARNING: " << name << ": <Binding><" << child->Name()
+               << "> is used only in the mode tethered." << std::endl;
+        }
+      }
+    }
+  }
+
+  if (binding.mode == Binding::Direct) {
+    if (has("bindingDistance")) {
+      binding.distance = read("bindingDistance") * 1e-6 / param::dx;
+    } else if (has("distanceThreshold")) {
+      binding.distance = read("distanceThreshold");
+      hlog << "(Binding) WARNING: " << name << ": <distanceThreshold> (lattice units) is deprecated; use "
+           << "<bindingDistance> in micrometres (" << binding.distance * param::dx * 1e6 << ")." << std::endl;
+    } else {
+      fatal("(Binding) ", name, ": <MaterialModel> needs <bindingDistance> [micrometre] to bind.");
+    }
+    const T envelope = cellFields.hemocell.domain_lattice->getMultiBlockManagement().getEnvelopeWidth();
+    if (!(binding.distance > 0) || binding.distance > envelope) {
+      fatal("(Binding) ", name, ": the binding distance (", binding.distance * param::dx * 1e6,
+            " um) must be positive and at most the fluid envelope (", envelope, " lattice spacings, ",
+            envelope * param::dx * 1e6, " um), within which a block sees the binding nodes of its neighbours.");
+    }
+    binding.shearMin = has("shearThreshold") ? read("shearThreshold") : 0;
+    binding.shearMax = has("shearMax") ? read("shearMax") : std::numeric_limits<T>::infinity();
+    if (!(binding.shearMin >= 0) || !(binding.shearMax >= binding.shearMin)) {
+      fatal("(Binding) ", name, ": need 0 <= <shearThreshold> <= <shearMax> [1/s], not ", binding.shearMin, " and ",
+            binding.shearMax, ".");
+    }
+  } else {
+    for (const char * unused : {"bindingDistance", "distanceThreshold", "shearThreshold", "shearMax"}) {
+      if (has(unused)) {
+        hlog << "(Binding) WARNING: " << name << ": <" << unused
+             << "> is not used in the binding mode tethered (the arrest criterion decides)." << std::endl;
+      }
+    }
+  }
+  binding.solidFraction = has("boundSolidFraction") ? read("boundSolidFraction") : 1;
+  if (!(binding.solidFraction > 0 && binding.solidFraction <= 1)) {
+    fatal("(Binding) ", name, ": <boundSolidFraction> must be in (0, 1], not ", binding.solidFraction, ".");
+  }
+  std::string component = "platelet";
+  if (has("boundComponent")) {
+    try {
+      component = material["boundComponent"].read<std::string>();
+    } catch (const std::invalid_argument & e) { fatal("(Binding) ", name, ": ", e.what()); }
+  }
+  binding.component = porous.component(component);
+  if (has("solidifyThreshold")) {
+    hlog << "(Binding) WARNING: " << name << ": <solidifyThreshold> is not used." << std::endl;
+  }
+  if (binding.mode == Binding::Direct) {
+    hlog << "(Binding) " << name << " binds within " << binding.distance * param::dx * 1e6 << " um ("
+         << binding.distance << " lattice spacings) of binding nodes at shear rates from " << binding.shearMin << " to "
+         << binding.shearMax << " 1/s, depositing solid fraction " << binding.solidFraction << " of " << component
+         << " in the nodes it covers." << std::endl;
+  } else {
+    hlog << "(Binding) " << name << " is tethered to anchor nodes (next to binding nodes) and binds once arrested, "
+         << "depositing solid fraction " << binding.solidFraction << " of " << component << " in the nodes it covers."
+         << std::endl;
+  }
+}
+
+void HemoCellField::readTetherSettings(XMLElement & block) {
+  const std::string who = "(Binding) " + name + ":";
+  const char * w = who.c_str();
+  if (!(param::dx > 0) || !(param::dt > 0) || !(param::df > 0) || !(param::dm > 0)) {
+    fatal(who, " compute the lattice parameters (param::lbm_*_parameters()) before enabling binding.");
+  }
+  const T force = xmlChecks::readRequired<T>(block, "tetherForce", w);
+  const T range = xmlChecks::readRequired<T>(block, "tetherRange", w);
+  const T friction = xmlChecks::readOptional<T>(block, "tetherFriction", 0, w);
+  const T shearMin = xmlChecks::readOptional<T>(block, "tetherShearMin", 0, w);
+  const T shearMax = xmlChecks::readOptional<T>(block, "tetherShearMax", std::numeric_limits<T>::infinity(), w);
+  const plint minimum = xmlChecks::readOptional<plint>(block, "minTetheredVertices", 3, w);
+  const T speed = xmlChecks::readRequired<T>(block, "arrestSpeed", w);
+  const T time = xmlChecks::readRequired<T>(block, "arrestTime", w);
+  if (!(force >= 0)) { fatal(who, " <tetherForce> [pN] must be >= 0, not ", force, "."); }
+  // The neighbour search visits the 3 x 3 x 3 nodes around an anchor.
+  const T dxMicrometre = param::dx * 1e6;
+  if (!(range > 0) || range > dxMicrometre * (1 + 1e-12)) {
+    fatal(who, " <tetherRange> [um] must be positive and at most dx (", dxMicrometre, " um), not ", range, ".");
+  }
+  if (!(friction >= 0)) { fatal(who, " <tetherFriction> [pN s/um] must be >= 0, not ", friction, "."); }
+  if (!(shearMin >= 0) || !(shearMax >= shearMin)) {
+    fatal(who, " need 0 <= <tetherShearMin> <= <tetherShearMax> [1/s], not ", shearMin, " and ", shearMax, ".");
+  }
+  if (minimum < 1 || minimum > numVertex) {
+    fatal(who, " <minTetheredVertices> must be between 1 and the number of vertices of a cell (", numVertex, "), not ",
+          minimum, ".");
+  }
+  if (!(speed >= 0)) { fatal(who, " <arrestSpeed> [m/s] must be >= 0, not ", speed, "."); }
+  if (!(time >= 0)) { fatal(who, " <arrestTime> [s] must be >= 0, not ", time, "."); }
+  binding.tetherForce = force * 1e-12 / param::df;
+  binding.tetherRange = range * 1e-6 / param::dx;
+  // pN s/um = 1e-6 kg/s; a force per velocity in lattice units is kg/s * dt / dm.
+  binding.tetherFriction = friction * 1e-6 * param::dt / param::dm;
+  binding.tetherShearMin = shearMin;
+  binding.tetherShearMax = shearMax;
+  binding.minTetheredVertices = minimum;
+  binding.arrestSpeed = speed * param::dt / param::dx;
+  binding.arrestTime = time;
+}
+} // namespace hemo

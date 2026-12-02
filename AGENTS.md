@@ -92,12 +92,18 @@ Build details that matter:
 |---|---|
 | `hemocell` | Base target |
 | `hemocell_interior_viscosity` | `INTERIOR_VISCOSITY` |
-| `hemocell_solidify_mechanics` | `SOLIDIFY_MECHANICS` |
 | `hemocell_parmetis` | `HEMO_PARMETIS`; available only when ParMETIS is found |
 
+Binding of platelets (formerly solidification, `SOLIDIFY_MECHANICS`) is part
+of every library and switched on at run time; it needs a porous medium, into
+which bound cells deposit solid fraction. The porous medium, the scalars and
+the reaction rules are part of every library as well, switched on by the
+`<porousMedium>`, `<scalars>` and `<reactions>` sections (a porous medium
+together with interior viscosity is a fatal error).
+`hemocell_solidify_mechanics` is a
+deprecated CMake alias of `hemocell` (it cannot be built as a `--target`).
 Select the appropriate library in the case's `target_link_libraries`, following
-`examples/cellCollision_interior_viscosity/CMakeLists.txt` or
-`cases/solidify_example/CMakeLists.txt`. Feature definitions are public so clients
+`examples/cellCollision_interior_viscosity/CMakeLists.txt`. Feature definitions are public so clients
 and libraries agree on class layouts. Do not enable a layout-changing macro only
 in an executable or link incompatible variants together. Combined features need
 an explicitly consistent build; the existing targets do not represent every
@@ -114,6 +120,25 @@ XML/per-cell setup are separate from compiled support. Changes to these
 defaults affect every target and can change particle layout, performance and
 checkpoint compatibility.
 
+The fluid descriptor (`DESCRIPTOR`, `config/hemoDescriptors.h`) is
+`hemo::descriptors::ForcedPorousD3Q19Descriptor`: D3Q19 with four external
+scalars per node, the force (`forceBeginsAt`, 3) and the porous resistance
+`alpha` (`resistanceBeginsAt`, 1). Code that copies or captures a node's
+external field uses `ExternalField::numScalars`, not 3. The descriptor reuses
+Palabos' `ForcedD3Q19Descriptor` force templates and streaming (specialisations
+in that header), so a lattice does the same arithmetic as a ForcedD3Q19
+lattice; keep it so when touching the header. HemoCell is built with the
+compiler's default floating-point contraction (GCC: `-ffp-contract=fast` for
+C++), so two code paths that are equal as written (e.g. Guo and Guo-Darcy
+dynamics at `alpha = 0`, or the same case before and after a descriptor
+change) can differ at round-off level; with `-ffp-contract=off` they are
+equal bit for bit. Bit-for-bit reproducibility holds for the same binary. Lattices get their background
+dynamics from `hemo::newFluidDynamics(cfg)` (`core/porousDynamics.h`; Guo
+forcing, or `GuoDarcyBGKdynamics` with a `<porousMedium>` section), and
+`initializeLattice()`/`initializeLatticeFromFlagMatrix()` take an optional
+background dynamics. Checkpoints record the lattice layout and refuse a
+different one (fatal).
+
 ## Source layout and responsibilities
 
 | Location | Responsibility |
@@ -122,15 +147,19 @@ checkpoint compatibility.
 | `core/hemoCellFields.*` | All cell types, shared multi-block particle field, communication orchestration and checkpoint save/load |
 | `core/hemoCellField.*` | One cell type: material configuration, reference mesh, mechanical model, output selection and update interval |
 | `core/hemoCellParticle.h` | Surface vertex state, serialized values, force pointers and particle integration |
-| `core/hemoCellParticleField.*` | Atomic-block particles, spatial/cell lookup structures, force evaluation, repulsion and local coupling |
+| `core/hemoCellParticleField.*`, `core/tetherLaw.h` | Atomic-block particles, spatial/cell lookup structures, force evaluation, repulsion, binding (flagging, deposit; transient binding: anchor nodes, adhesion, tether marks, arrest) and local coupling |
 | `core/hemoCellParticleDataTransfer.*` | Particle serialization, MPI/local transfers and periodic position/cell-ID offsets |
 | `core/hemoCellFunctional.*`, `core/immersedBoundaryMethod.h` | Palabos processing functionals and IBM interpolation kernels |
+| `core/porousDynamics.*`, `config/hemoDescriptors.h` | Fluid descriptor, Guo-Darcy (porous) dynamics and the fluid-dynamics factory |
+| `helper/porousMedium.*` | Porous medium: solid components and permeability laws, solid-fraction fields, resistance in the lattice, clot walls, binding nodes and repulsive dense nodes, bound-cell counters, their output and checkpoints |
+| `helper/scalarTransport.*` | Passive scalars: species fields, node mask (fluid, wall, clot wall), flux-limited advection and diffusion, sources, boundary conditions, checkpoints |
+| `helper/reactionRules.*` | Reaction rules: `ReactionRule` interface, built-in rules and their XML factory, the reaction step (explicit Euler, clamps) on concentrations and solid fractions |
 | `mechanics/` | `CellMechanics`, RBC/PLT/WBC/malaria force laws, reference cell constants, SI–LBM conversion in `Parameters` |
-| `config/` | XML access, compile-time constants, global runtime settings and logging |
-| `helper/` | Arrays/geometry, mesh generation/metrics, cell/fluid/particle statistics, voxelization, stretching, pre-inlets, load balancing, profiling and optional physics helpers |
+| `config/` | XML access (strict section reading in `xmlChecks.h`), compile-time constants, global runtime settings and logging |
+| `helper/` | Arrays/geometry, mesh generation/metrics, cell/fluid/particle statistics, local shear rate (`shearRate.h`), voxelization, stretching, pre-inlets, load balancing, profiling and optional physics helpers |
 | `io/` | Initial positions, HDF5 fields, CSV summaries and output field extraction |
 | `examples/` | User-facing simulation drivers and their XML, position and geometry inputs |
-| `cases/` | Research cases, including experimental or incompletely validated features; validate before treating them as reference behavior |
+| `cases/` | Research cases, including experimental or incompletely validated features; validate before treating them as reference behavior. `cases/thrombus_example` uses every part of the thrombus model, `cases/platelet_tethering` transient binding, `cases/thrombus_channel` all of them with red blood cells (illustrative parameters) |
 | `tests/` | GoogleTest runner, validation cases and performance-related inputs |
 | `tools/` | Standalone `packCells`, cell material templates/tester and position conversion tools |
 | `scripts/` | Postprocessing, analysis, cluster environments and batch templates (Python 3); `scripts/ci/` holds the driver smoke run |
@@ -178,10 +207,21 @@ Typical initialization order (see `examples/pipeflow/pipeflow.cpp`):
    fresh positions. Enable interactions before stepping.
 5. Run `iterate()` with case-specific forcing and output/checkpoint intervals.
 
-`iterate()` spreads particle forces, advances the fluid, interpolates velocity
-and synchronizes particles at the configured interval, advances particles,
-updates constitutive forces and optional physics, cleans nonlocal particles,
-clears the lattice force and increments `iter`. Preserve this ordering when
+`iterate()` computes the repulsion (and the adhesion of transient binding,
+with the wall repulsion, capped together), spreads particle forces, advances the fluid, transports the
+passive scalars (with `<scalars>`, every `stepEvery()` iterations, with the
+velocity of that fluid step), applies the reaction rules (with `<reactions>`,
+every reaction `stepEvery()` iterations; they change concentrations and solid
+fractions, never lattice dynamics), interpolates velocity
+and synchronizes particles at the configured interval (at binding steps with
+transient binding the owners mark their tethered vertices before the
+synchronisation), binds cells near
+binding nodes into the porous medium (with `<enableSolidifyMechanics>`;
+in the binding mode `tethered` once arrested),
+converts dense porous nodes into clot walls (with a porous medium, both at
+synchronised iterations),
+advances particles, updates constitutive forces and optional physics, cleans
+nonlocal particles, clears the lattice force and increments `iter`. Preserve this ordering when
 changing coupling code. **External fluid driving force must be reapplied after
 each `iterate()`**; also set it before the first driven step when required.
 
@@ -232,9 +272,10 @@ Configuration conventions:
   micrometres, both converted there; the repulsion force per vertex is capped
   at `FORCE_LIMIT` separately from the membrane force.
 - Update intervals must be positive. The material intervals and the enabled
-  repulsion/interior-viscosity intervals checked in `HemoCell::sanityCheck()`
-  must be divisible by the particle-velocity update interval. Preserve these
-  synchronization constraints and assess numerical effects when changing them.
+  repulsion/interior-viscosity, binding and porous wall-update intervals
+  checked in `HemoCell::sanityCheck()` must be divisible by the
+  particle-velocity update interval. Preserve these synchronization
+  constraints and assess numerical effects when changing them.
 - Preserve closed mesh topology, vertex/triangle indexing, normal orientation,
   reference lengths/areas/volume and force balance when changing mechanics.
   Add models through `CellMechanics` (`ParticleMechanics`, `statistics`) and
@@ -248,14 +289,25 @@ Configuration conventions:
   particle pointer across container mutation or synchronization.
 - `serializeValues_t` is transferred as raw bytes. Changing member types,
   ordering, precision or feature macros affects MPI transfer and potentially
-  checkpoint compatibility. Review send/receive, local/periodic/pre-inlet paths
+  checkpoint compatibility. New flags go into its padding (the binding flag,
+  the arrest counter and the tethered mark of transient binding are there);
+  `tests/unit/test_particle_record.cpp` checks that its size is unchanged.
+  Checkpoints this version can load have zeroed padding. Review send/receive, local/periodic/pre-inlet paths
   and save/load together; do not serialize owning pointers or dynamic containers
   by copying their object bytes.
 - Distinguish absolute coordinates from atomic-block-local coordinates and real
   owned particles from halo copies. Round a coordinate to its lattice node
   with `nearestNode()` (`core/particleGrid.h`), not `int(x + 0.5)`, which is
   one node too high for x < -0.5 (halo copies have negative local
-  coordinates). Preserve periodic cell-ID mapping and center-based ownership;
+  coordinates). Every block computes the repulsion (and adhesion) of the
+  envelope copies it holds and spreads their forces into its lattice
+  envelope, which streams into the bulk: a copy in the lattice block must get
+  the force its owner gets (`Repulsion.EnvelopeCopiesGetTheOwnersRepulsion`).
+  So the particle grid bins one layer beyond the lattice block, and the
+  wall-repulsion nodes come from a flag field exchanged with a wider envelope
+  (`HemoCellFields::populateBoundaryParticles()`, collective; rebuild it when
+  walls or dense nodes change), not from the lattice's envelope, whose outer
+  layer may lack walls. Preserve periodic cell-ID mapping and center-based ownership;
   avoid double-counting ghost cells in statistics. Particle envelopes must
   cover stretched cells and coupling support. A single rank run cannot
   establish communication correctness.
@@ -269,7 +321,15 @@ Configuration conventions:
 - Runs with the same rank count and decomposition are bit-for-bit
   reproducible, checkpoint files included (received particles are unpacked by
   source rank, not arrival order). Keep received data processed in a fixed
-  order, and compare outputs exactly when a change should not alter numerics.
+  order. When a change should not alter numerics, compare exactly if the code
+  path is the same (identical runs, checkpoint round trips); compare to
+  round-off if it does the same arithmetic by another code path (e.g. a
+  feature compiled in but inactive, another dynamics or descriptor, a
+  restart, which reorders the particles), since the default build contracts
+  multiply-adds into FMAs differently per code path. Scale each quantity by
+  its largest value (`largestScaledDifference()` in
+  `tests/integration/pipeflow_setup.h`; tolerances in decision D12 of
+  `doc/plans/thrombus_porosity_scalars_plan.md`).
   Do not use Palabos' `duplicateOverlaps(modif::hemocell)` for the particle
   field: it unpacks in arrival order.
 - Output and statistics must not change the state (currently they do not, bit
@@ -298,9 +358,15 @@ Runs write `hdf5/<iteration>/`, XDMF `*.xmf` descriptors, `csv/`, logs and
 `checkpoint/` under the selected output directory. `writeOutput()` includes
 HDF5, XDMF and CSV; drivers can call
 `writeCellInfo_CSV` separately for a different CSV frequency. Checkpoints include
-lattice/particle `.dat` files and, written last, `checkpoint.xml`, with previous
+lattice/particle `.dat` files (with a porous medium also the solid fractions,
+clot walls and binding sites, `porous_*`, `clotWall`, `bindingSites`; with
+scalars the concentrations, `scalar_*`; the reaction rules have no state of
+their own) and, written last, `checkpoint.xml`, with previous
 copies renamed `.old`; the XML records a build fingerprint (particle layout,
-cell types, dx, dt) that a restart checks.
+cell types, dx, dt) that a restart checks, and the configuration as read by
+`hemo::Config` (repeated elements such as `<component>` keep every occurrence;
+Palabos' `XMLreader` keeps only the last of them, so do not copy the
+configuration through it).
 Restarting may use a different number of ranks, but requires compatible state
 and a driver that implements restart handling.
 
@@ -373,7 +439,8 @@ timings. Run it deliberately with a matching rank count and configuration, e.g.
 (GitHub workflow `performance.yml`, manual, self-hosted runner).
 The unit tests cover selected components (particle grid and repulsion, config
 reader, arrays, particle copies, logging, checkpoint restart, membrane forces
-of every model, determinism, periodic/block/pre-inlet transfer); passing them
+of every model, determinism, periodic/block/pre-inlet transfer, porous medium,
+binding and transient binding, scalars and reactions, and all of these together with cells); passing them
 is not sufficient verification for solver changes.
 
 `scripts/ci/smoke_drivers.py` (from the repository root, after building
@@ -398,6 +465,44 @@ Match verification to the change:
   restart, including a changed rank count, when modifying state or transfer.
 - Optional physics: build the affected variant and its example explicitly;
   `hemocell_test` links the base library and does not cover every variant.
+- Porous medium or drag: `PorousMedium.*`, `PermeabilityLaw.*` and
+  `PorousValidation.*` (tests/validation/porous) on 1 and 2 ranks; they cover
+  tau = 1 and the production tau 1.82, where BGK wall errors are recorded, not
+  asserted. Lattice dynamics change only in `PorousMedium::updateWalls()` (and
+  its restore); new code that caches wall nodes must be rebuilt there.
+- Binding: `Binding.*` on 1 and 2 ranks (deposits compared between
+  decompositions, restart, `protectCells` with cells) and the smoke run of
+  `cases/solidify_example`, `cases/fc_solidified_stenosis`, `cases/scalar_shear`
+  and `cases/thrombus_example`.
+  Binding decisions are made by the owner of a vertex and deposits written
+  only into owned nodes; keep it so.
+- Transient binding (mode `tethered`): `TetherLaw.*`, `Tethering.*` and
+  `TetheringValidation.*` (tests/validation/tethering) on 1 and 2 ranks, and
+  the smoke run of `cases/platelet_tethering`. Anchors are rebuilt with the
+  other caches of the porous medium (`PorousMedium::rebuildCaches()`). Tether
+  marks are set by the owner of a vertex before the synchronisation of a
+  binding step, and every block that holds a complete cell takes the same
+  arrest decision from them; keep it so. Cell paths agree to round-off
+  between decompositions (`Tethering.SameRunOnEveryDecomposition`).
+- Scalar transport: `Scalars.*` and `ScalarValidation.*` (tests/validation/scalars)
+  on 1 and 2 ranks; the validations prescribe the velocity on a frozen
+  lattice (`prescribeVelocity()` in `tests/integration/scalar_setup.h`) and
+  compare with exact or classical solutions. Fluid-only runs must agree bit
+  for bit between decompositions and across restarts. Every face is computed
+  identically by the two blocks that share it; keep it so.
+- Reaction rules: `ReactionRules.*`, `Reactions.*` and `ReactionValidation.*`
+  (tests/validation/reactions) on 1 and 2 ranks. Rules are evaluated per
+  node from that node's state only, so fluid-only runs agree bit for bit
+  between decompositions and across restarts; keep it so. A new built-in rule
+  gets a formula test in `tests/unit/test_reaction_rules.cpp`.
+- The thrombus model as a whole (porous medium, binding, scalars, reactions):
+  also `Thrombus.*` on 1 and 2 ranks (with cells: output does not change the
+  run, a restart after the first clot walls continues to round-off) and the
+  smoke run of `cases/thrombus_example`. For changes that should leave runs
+  without these sections unchanged, build `pipeflow` from the change and from
+  its base with `-DCMAKE_CXX_FLAGS=-ffp-contract=off` and compare the particle
+  checkpoints after a few thousand steps with `cmp` (identical for the thrombus
+  work, 1 and 2 ranks).
 - I/O: inspect representative datasets/CSV and exercise affected postprocessing.
   Performance changes: compare the same case/configuration, ranks and workload
   using `hemo::global.statistics`, and verify numerical behavior as well.

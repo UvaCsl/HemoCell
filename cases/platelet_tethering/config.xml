@@ -1,0 +1,58 @@
+<?xml version="1.0" ?>
+<!-- Transient binding of platelets in shear flow (README.md): one platelet
+     over a binding stripe of the bottom wall is tethered, slows down and
+     binds; one over the bare wall moves on. The binding settings (PLT.xml)
+     are illustrative, not calibrated. -->
+<hemocell>
+
+<verbose>
+    <cellsDeletedInfo>1</cellsDeletedInfo> <!-- report deleted cells -->
+</verbose>
+
+<parameters>
+    <outputDirectory>output</outputDirectory>
+    <logDirectory>log</logDirectory>
+    <logFile>logfile</logFile>
+    <enableSolidifyMechanics>1</enableSolidifyMechanics> <!-- platelets bind (PLT.xml, mode tethered) -->
+    <shearRate>2000</shearRate> <!-- [1/s] of the Couette flow (moving top wall) -->
+</parameters>
+
+<ibm>
+    <stepMaterialEvery> 5 </stepMaterialEvery> <!-- fluid steps per material update -->
+    <stepParticleEvery> 5 </stepParticleEvery> <!-- fluid steps per particle velocity update, wall repulsion and adhesion, and binding step -->
+</ibm>
+
+<domain>
+    <nx> 48 </nx> <!-- lattice nodes along the flow (x, periodic) -->
+    <ny> 24 </ny> <!-- lattice nodes across the flow (y, periodic) -->
+    <nz> 20 </nz> <!-- lattice nodes between the walls (z): bounce-back wall at z = 0, moving wall at z = nz - 1 -->
+    <fluidEnvelope> 2 </fluidEnvelope> <!-- at least 2 for transient binding -->
+    <rhoP> 1025 </rhoP> <!-- density of plasma [kg/m^3] -->
+    <nuP> 1.1e-6 </nuP> <!-- kinematic viscosity of plasma [m^2/s] -->
+    <dx> 5e-7 </dx> <!-- [m] -->
+    <dt> -1 </dt> <!-- negative: tau = 1 and dt = 3.79e-8 s from nuP and dx -->
+    <kBT> 4.100531391e-21 </kBT> <!-- [J] at 300 K -->
+    <particleEnvelope> 12 </particleEnvelope> <!-- at least the platelet diameter (5 lattice spacings) -->
+    <kRep> 5.0 </kRep> <!-- wall repulsion: force at the cutoff [pN] -->
+    <BRepCutoff> 0.7 </BRepCutoff> <!-- wall repulsion cutoff [micrometre] -->
+</domain>
+
+<stripe> <!-- read by platelet_tethering.cpp: the binding sites on the bottom wall -->
+    <yMin> 0 </yMin> <yMax> 6 </yMax> <!-- [micrometre]; along the whole length in x -->
+</stripe>
+
+<porousMedium>
+    <component>
+        <name> platelet </name> <!-- deposited by a bound platelet -->
+        <permeabilityLaw> kozenyCarman </permeabilityLaw>
+        <diameter> 2e-6 </diameter> <!-- [m]; resistance 11 at solid fraction 0.6 -->
+    </component>
+</porousMedium>
+
+<sim>
+    <tmax> 30000 </tmax> <!-- iterations (1.1 ms) -->
+    <tmeas> 1000 </tmeas> <!-- output interval -->
+    <tcheckpoint> 15000 </tcheckpoint> <!-- checkpoint interval -->
+</sim>
+
+</hemocell>

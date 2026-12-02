@@ -141,7 +141,9 @@ endfunction()
 
 hemocell_add_library(hemocell)
 hemocell_add_library(hemocell_interior_viscosity INTERIOR_VISCOSITY)
-hemocell_add_library(hemocell_solidify_mechanics SOLIDIFY_MECHANICS)
+# Solidification is part of the base library (switched on at run time); the
+# former variant remains as a name for cases that still link it (deprecated).
+add_library(hemocell_solidify_mechanics ALIAS hemocell)
 if(PARMETIS_FOUND)
   hemocell_add_library(hemocell_parmetis HEMO_PARMETIS)
   target_include_directories(hemocell_parmetis PRIVATE ${PARMETIS_INCLUDE_DIR} ${METIS_INCLUDE_DIR})

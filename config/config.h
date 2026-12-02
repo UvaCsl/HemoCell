@@ -104,6 +104,9 @@ public:
   void reload(std::string paramXmlFilename);
 
   hemo::XMLElement operator[](std::string name) const;
+  /// The `<hemocell>` element (inside `<Checkpoint>` for a checkpoint), with
+  /// every element of the file, repeated ones included.
+  const tinyxml2::XMLElement * hemocellElement() const;
 
   tinyxml2::XMLNode * ShallowClone(tinyxml2::XMLDocument * document) const;
   bool ShallowEqual(const tinyxml2::XMLNode * compare) const;
@@ -123,8 +126,6 @@ struct ConfigValues {
   /// because of this and other process-wide state.
   bool hemoCellInitialized = false;
   bool cellsDeletedInfo = false;
-
-  bool enableCEPACfield = false;
 
   bool enableSolidifyMechanics = false;
 

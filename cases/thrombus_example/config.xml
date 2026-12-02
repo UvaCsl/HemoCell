@@ -1,0 +1,104 @@
+<?xml version="1.0" ?>
+<!-- Thrombus formation on an injury patch in shear flow (README.md). All
+     parameters of the injury, the porous medium, the scalars and the
+     reactions are illustrative, not calibrated: the rates are accelerated by
+     orders of magnitude so that the stages play out within about a
+     millisecond of simulated time. -->
+<hemocell>
+
+<verbose>
+    <cellsDeletedInfo>1</cellsDeletedInfo> <!-- report deleted cells -->
+</verbose>
+
+<parameters>
+    <outputDirectory>output</outputDirectory>
+    <logDirectory>log</logDirectory>
+    <logFile>logfile</logFile>
+    <enableSolidifyMechanics>1</enableSolidifyMechanics> <!-- platelets bind (PLT.xml) -->
+    <shearRate>1000</shearRate> <!-- [1/s] of the Couette flow (moving top wall) -->
+</parameters>
+
+<ibm>
+    <stepMaterialEvery> 20 </stepMaterialEvery> <!-- fluid steps per material update -->
+    <stepParticleEvery> 5 </stepParticleEvery> <!-- fluid steps per particle velocity update -->
+</ibm>
+
+<domain>
+    <nx> 64 </nx> <!-- lattice nodes along the flow (x, periodic) -->
+    <ny> 24 </ny> <!-- lattice nodes across the flow (y, periodic) -->
+    <nz> 24 </nz> <!-- lattice nodes between the walls (z): bounce-back wall at z = 0, moving wall at z = nz - 1 -->
+    <fluidEnvelope> 2 </fluidEnvelope>
+    <rhoP> 1025 </rhoP> <!-- density of plasma [kg/m^3] -->
+    <nuP> 1.1e-6 </nuP> <!-- kinematic viscosity of plasma [m^2/s] -->
+    <dx> 5e-7 </dx> <!-- [m] -->
+    <dt> -1 </dt> <!-- negative: tau = 1 and dt = 3.79e-8 s from nuP and dx -->
+    <kBT> 4.100531391e-21 </kBT> <!-- [J] at 300 K -->
+    <particleEnvelope> 25 </particleEnvelope>
+    <kRep> 5.0 </kRep> <!-- wall repulsion: force at the cutoff [pN] -->
+    <BRepCutoff> 0.7 </BRepCutoff> <!-- wall repulsion cutoff [micrometre] -->
+</domain>
+
+<injury> <!-- read by thrombus_example.cpp: the patch of the bottom wall that platelets bind to and that releases thrombin -->
+    <xMin> 8 </xMin> <xMax> 20 </xMax> <!-- [micrometre] -->
+    <yMin> 2 </yMin> <yMax> 10 </yMax> <!-- [micrometre] -->
+    <thrombinFlux> 2.5e-8 </thrombinFlux> <!-- [mol/(m^2 s)] into the fluid through the patch -->
+</injury>
+
+<porousMedium>
+    <bindingSolidFraction> 0.5 </bindingSolidFraction> <!-- deposits of bound platelets (0.6, PLT.xml) bind further platelets -->
+    <component>
+        <name> platelet </name> <!-- deposited by bound platelets -->
+        <permeabilityLaw> kozenyCarman </permeabilityLaw>
+        <diameter> 2e-6 </diameter> <!-- [m]; resistance 11 at solid fraction 0.6 -->
+        <bindsPlatelets> 1 </bindsPlatelets>
+    </component>
+    <component>
+        <name> fibrin </name> <!-- formed by the deposition rule below -->
+        <permeabilityLaw> davies </permeabilityLaw>
+        <fibreRadius> 2.5e-8 </fibreRadius> <!-- [m]; resistance 1240 at solid fraction 0.4: such nodes become clot walls -->
+    </component>
+</porousMedium>
+
+<scalars>
+    <stepEvery> 10 </stepEvery> <!-- fluid steps per scalar step -->
+    <species>
+        <name> thrombin </name>
+        <diffusivity> 5e-11 </diffusivity> <!-- [m^2/s], of the order of a protein in plasma -->
+    </species>
+    <species>
+        <name> ADP </name>
+        <diffusivity> 2.5e-10 </diffusivity> <!-- [m^2/s], of the order of a small molecule in plasma -->
+    </species>
+</scalars>
+
+<reactions> <!-- every <scalars><stepEvery> fluid steps; concentrations in mol/m^3 -->
+    <rule> <!-- bound platelets generate thrombin on their surface -->
+        <type> release </type> <species> thrombin </species> <component> platelet </component>
+        <rate> 0.2 </rate> <!-- [mol/(m^3 s)] at solid fraction 1 -->
+    </rule>
+    <rule> <!-- inhibition (antithrombin) -->
+        <type> decay </type> <species> thrombin </species> <rate> 200 </rate> <!-- [1/s] -->
+    </rule>
+    <rule> <!-- bound platelets release ADP; transported and written out, the binding does not read it -->
+        <type> release </type> <species> ADP </species> <component> platelet </component>
+        <rate> 1 </rate> <!-- [mol/(m^3 s)] at solid fraction 1 -->
+    </rule>
+    <rule> <!-- degradation -->
+        <type> decay </type> <species> ADP </species> <rate> 100 </rate> <!-- [1/s] -->
+    </rule>
+    <rule> <!-- fibrin forms where thrombin exceeds 10 nM at low shear -->
+        <type> deposition </type> <component> fibrin </component>
+        <rate> 5000 </rate> <!-- [1/s] -->
+        <phiMax> 0.4 </phiMax> <!-- with a platelet deposit (0.6) a node is full -->
+        <gate> step </gate> <species> thrombin </species> <threshold> 1e-5 </threshold> <!-- [mol/m^3] -->
+        <shearMax> 200 </shearMax> <!-- [1/s] -->
+    </rule>
+</reactions>
+
+<sim>
+    <tmax> 40000 </tmax> <!-- iterations (1.5 ms) -->
+    <tmeas> 2000 </tmeas> <!-- iterations between outputs -->
+    <tcheckpoint> 20000 </tcheckpoint> <!-- iterations between checkpoints -->
+</sim>
+
+</hemocell>

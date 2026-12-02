@@ -77,8 +77,7 @@ TEST_P(ValidationForceDisplacement, StretchCell) {
   hemocell.lattice = new plb::MultiBlockLattice3D<T, DESCRIPTOR>(
       plb::defaultMultiBlockPolicy3D().getMultiBlockManagement(nx, ny, nz, extendedEnvelopeWidth),
       plb::defaultMultiBlockPolicy3D().getBlockCommunicator(), plb::defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      plb::defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-      new plb::GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / hemo::param::tau));
+      plb::defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(), hemo::newFluidDynamics(*hemocell.cfg));
 
   hemocell.lattice->toggleInternalStatistics(false);
   hemocell.lattice->periodicity().toggleAll(false);

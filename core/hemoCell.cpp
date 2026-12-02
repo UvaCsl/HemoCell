@@ -26,6 +26,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdio.h>
 #include <unistd.h>
 #include <limits.h>
+#include <cstdint>
 #include <limits>
 #include <mpi.h>
 
@@ -41,7 +42,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "palabos3D.h"
 #include "palabos3D.hh"
 #include "preInlet.h"
-#include "bindingField.h"
 #include "interiorViscosity.h"
 #include "cellInfo.h"
 
@@ -134,17 +134,29 @@ HemoCell::HemoCell(const std::string & configFileName, int argc, char * argv[], 
   // Log (and buffer until the log file is opened) on the main process only.
   hlog.mainProcess = global::mpi().isMainProcessor();
 
-  pcout << "(HemoCell) (Config) reading " << configFileName << endl;
-  cfg = new Config(configFileName);
-  documentXML = new XMLreader(configFileName);
-  if (cfg->checkpointed) {
-    pcout
-        << "(HemoCell) (Config) Checkpointed config, deferring the loading of the directories (out,log,checkpoint) until loadCheckpoint is called"
-        << endl;
-  } else {
-    loadDirectories(cfg);
+  // A fatal error ends the job, except where tests make fatal() throw
+  // (FatalErrorsThrow): then give back what was set up, as the destructor
+  // would, so that the next HemoCell object can be created.
+  try {
+    pcout << "(HemoCell) (Config) reading " << configFileName << endl;
+    cfg = new Config(configFileName);
+    documentXML = new XMLreader(configFileName);
+    if (cfg->checkpointed) {
+      pcout
+          << "(HemoCell) (Config) Checkpointed config, deferring the loading of the directories (out,log,checkpoint) until loadCheckpoint is called"
+          << endl;
+    } else {
+      loadDirectories(cfg);
+    }
+    loadGlobalConfigValues(cfg);
+  } catch (...) {
+    delete cfg;
+    cfg = 0;
+    delete documentXML;
+    documentXML = 0;
+    resetGlobalState();
+    throw;
   }
-  loadGlobalConfigValues(cfg);
   printHeader();
 
   //Start statistics
@@ -184,8 +196,38 @@ void HemoCell::initializeCellfield() {
   lattice->getMultiBlockManagement().changeEnvelopeWidth(1);
   lattice->signalPeriodicity();
 
+  if (porousMediumEnabled(*cfg)) { cellfields->porousMedium = new PorousMedium(*cellfields, *cfg); }
+  // After the porous medium, whose clot walls the scalars read.
+  if (scalarsEnabled(*cfg)) { cellfields->scalars = new ScalarTransport(*cellfields, *cfg); }
+  // After both, whose species and components its rules name.
+  if (reactionsEnabled(*cfg)) { cellfields->reactions = new ReactionSystem(*cellfields, *cfg); }
+
   // Correct place for init
   loadBalancer = new LoadBalancer(*this);
+}
+
+PorousMedium & HemoCell::porous() {
+  if (!cellfields || !cellfields->porousMedium) {
+    fatal("(HemoCell) There is no porous medium: add a <porousMedium> section to the configuration and call "
+          "initializeCellfield() first.");
+  }
+  return *cellfields->porousMedium;
+}
+
+ScalarTransport & HemoCell::scalars() {
+  if (!cellfields || !cellfields->scalars) {
+    fatal("(HemoCell) There are no scalars: add a <scalars> section to the configuration and call "
+          "initializeCellfield() first.");
+  }
+  return *cellfields->scalars;
+}
+
+ReactionSystem & HemoCell::reactions() {
+  if (!cellfields || !cellfields->reactions) {
+    fatal("(HemoCell) There are no reactions: add a <reactions> section to the configuration and call "
+          "initializeCellfield() first.");
+  }
+  return *cellfields->reactions;
 }
 
 void HemoCell::setOutputs(string name, vector<int> outputs) {
@@ -200,12 +242,6 @@ void HemoCell::setFluidOutputs(vector<int> outputs) {
   cellfields->desiredFluidOutputVariables = outputs_c;
 }
 
-void HemoCell::setCEPACOutputs(vector<int> outputs) {
-  hlog << "(HemoCell) (Fluid) Setting CEPAC output variables for fluid field" << endl;
-  vector<int> outputs_c = outputs;
-  cellfields->desiredCEPACfieldOutputVariables = outputs_c;
-}
-
 
 void HemoCell::setSystemPeriodicity(unsigned int axis, bool bePeriodic) {
   if (lattice == 0) { fatal("(Periodicity) Create the lattice before setting the periodicity."); }
@@ -214,6 +250,8 @@ void HemoCell::setSystemPeriodicity(unsigned int axis, bool bePeriodic) {
   }
   lattice->periodicity().toggle(axis, bePeriodic);
   cellfields->immersedParticles->periodicity().toggle(axis, bePeriodic);
+  if (cellfields->porousMedium) { cellfields->porousMedium->setPeriodicity(axis, bePeriodic); }
+  if (cellfields->scalars) { cellfields->scalars->setPeriodicity(axis, bePeriodic); }
   cellfields->InitAfterLoadCheckpoint();
 }
 
@@ -273,19 +311,24 @@ void HemoCell::loadParticles() {
 
 void HemoCell::loadCheckPoint() {
   hlog << "(HemoCell) (Saving Functions) Loading Checkpoint" << endl;
+  // The geometry walls of the case, before the lattice of the checkpoint
+  // brings back the clot walls as well.
+  if (cellfields->porousMedium) { cellfields->porousMedium->captureGeometryWalls(); }
   cellfields->load(documentXML, iter, cfg);
-  if (global.enableSolidifyMechanics) { bindingFieldHelper::restore(*cellfields); }
+  if (cellfields->porousMedium) { cellfields->porousMedium->restore(*documentXML); }
+  if (cellfields->scalars) { cellfields->scalars->restore(*documentXML); }
   if (global.enableInteriorViscosity) { InteriorViscosityHelper::restore(*cellfields); }
 }
 
 void HemoCell::saveCheckPoint() {
   hlog << "(HemoCell) (Saving Functions) Saving Checkpoint at timestep " << iter << endl;
   cellfields->save(documentXML, iter, cfg);
-  if (global.enableSolidifyMechanics) { bindingFieldHelper::get(*cellfields).checkpoint(); }
   if (global.enableInteriorViscosity) { InteriorViscosityHelper::get(*cellfields).checkpoint(); }
+  if (cellfields->porousMedium) { cellfields->porousMedium->checkpoint(); }
+  if (cellfields->scalars) { cellfields->scalars->checkpoint(); }
   // Last, so that an interrupted save leaves no checkpoint.xml (the previous
   // checkpoint is complete in the .old files).
-  cellfields->saveCheckPointDescription(documentXML, iter);
+  cellfields->saveCheckPointDescription(iter);
 }
 
 void HemoCell::writeOutput() {
@@ -297,6 +340,12 @@ void HemoCell::writeOutput() {
   //save Residence time
   //Needs to be used before LastOutputAT is updated
   cellfields->updateResidenceTime((iter - lastOutputAt));
+  if (cellfields->porousMedium) {
+    cellfields->porousMedium->logStatus();
+    if (global.enableSolidifyMechanics) { cellfields->porousMedium->writeBoundCellsCSV(iter); }
+  }
+  if (cellfields->scalars) { cellfields->scalars->logStatus(); }
+  if (cellfields->reactions) { cellfields->reactions->logStatus(); }
 
 
   lastOutput = global.statistics.elapsed();
@@ -343,7 +392,6 @@ void HemoCell::writeOutput() {
     global.statistics.getCurrent()["writeOutput"].start();
     writeCellField3D_HDF5(*cellfields, param::dx, param::dt, iter);
     writeFluidField_HDF5(*cellfields, param::dx, param::dt, iter);
-    if (global.enableCEPACfield) { writeCEPACField_HDF5(*cellfields, param::dx, param::dt, iter); }
     writeCellInfo_CSV(*this);
     global.statistics.getCurrent().stop();
 
@@ -387,11 +435,16 @@ void HemoCell::iterate() {
   // ### 1 ### Particle Force to Fluid
   const bool repulsionStep = repulsionEnabled && iter % cellfields->repulsionTimescale == 0;
   const bool boundaryRepulsionStep = boundaryRepulsionEnabled && iter % cellfields->boundaryRepulsionTimescale == 0;
+  // Transient binding (binding mode tethered) runs with the binding steps.
+  const bool tethering = global.enableSolidifyMechanics && cellfields->tethering;
+  const bool bindingStep = global.enableSolidifyMechanics && iter % cellfields->solidifyTimescale == 0;
   if (repulsionStep) { cellfields->applyRepulsionForce(); }
   if (boundaryRepulsionStep) {
     // Particle-particle repulsion resets force_repulsion; without it the wall
     // contribution must reset it itself, or it would accumulate every update.
     cellfields->applyBoundaryRepulsionForce(!repulsionEnabled);
+    // The adhesion of tethered cells is added to the repulsion and capped with it.
+    if (tethering) { cellfields->applyAdhesionForce(); }
   }
   // The repulsion force grows without bound as two points approach; cap it
   // (once per update) like the membrane force in spreadParticleForce().
@@ -403,24 +456,43 @@ void HemoCell::iterate() {
   lattice->collideAndStream();
   global.statistics.getCurrent().stop();
 
-  if (global.enableCEPACfield) {
-    global.statistics.getCurrent()["CEPACcollideAndStream"].start();
-    cellfields->CEPACfield->collideAndStream();
+  // Scalar transport with the velocity of this fluid step (plan, section 3.5).
+  if (cellfields->scalars && iter % cellfields->scalars->stepEvery() == 0) {
+    global.statistics.getCurrent()["scalarTransport"].start();
+    cellfields->scalars->step();
+    global.statistics.getCurrent().stop();
+  }
+  // Reaction rules on the transported concentrations; they never change the
+  // lattice dynamics (nodes they make dense convert at the wall update).
+  if (cellfields->reactions && iter % cellfields->reactions->stepEvery() == 0) {
+    global.statistics.getCurrent()["reactions"].start();
+    cellfields->reactions->step();
     global.statistics.getCurrent().stop();
   }
 
   if (iter % cellfields->particleVelocityUpdateTimescale == 0) {
     // #### 3 #### IBM interpolation
     cellfields->interpolateFluidVelocity();
+    // Transient binding: the owners mark their tethered vertices, which the
+    // synchronisation takes to the copies for the arrest step of bindCells().
+    if (bindingStep && tethering) { cellfields->markTetheredVertices(); }
     // ### 4 ### sync the particles
     cellfields->syncEnvelopes();
   }
 
-  if (global.enableSolidifyMechanics && !(iter % cellfields->solidifyTimescale)) {
-    global.statistics.getCurrent()["solidifyCells"].start();
-    cellfields->prepareSolidification();
-    cellfields->syncEnvelopes();
-    cellfields->solidifyCells();
+  // Binding: cells near binding nodes become solid fraction of the porous
+  // medium (at steps with synchronised particle envelopes, see sanityCheck()).
+  if (bindingStep) {
+    global.statistics.getCurrent()["bindCells"].start();
+    cellfields->bindCells();
+    global.statistics.getCurrent().stop();
+  }
+
+  // Porous nodes whose resistance reached the wall resistance become clot
+  // walls (at steps with synchronised particle envelopes, see sanityCheck()).
+  if (cellfields->porousMedium && iter % cellfields->porousMedium->wallUpdateEvery() == 0) {
+    global.statistics.getCurrent()["porousWallUpdate"].start();
+    cellfields->porousMedium->updateWalls();
     global.statistics.getCurrent().stop();
   }
   // ### 5 ###
@@ -483,6 +555,27 @@ void HemoCell::setParticleVelocityUpdateTimeScaleSeparation(unsigned int separat
 void HemoCell::setRepulsionTimeScaleSeperation(unsigned int separation) {
   hlog << "(HemoCell) (Repulsion Timescale Seperation) Setting seperation to " << separation << " timesteps" << endl;
   cellfields->repulsionTimescale = separation;
+}
+
+void HemoCell::enableSolidifyMechanics(string name) {
+  if (!cellfields) {
+    fatal("(HemoCell) Call initializeCellfield() and addCellType() before enableSolidifyMechanics().");
+  }
+  if (!cellfields->porousMedium) {
+    fatal("(HemoCell) Binding (enableSolidifyMechanics) deposits bound cells as solid fraction and needs a porous "
+          "medium: add <porousMedium> with the component that receives them (an impermeable one turns them into "
+          "walls, as the former solidification did).");
+  }
+  HemoCellField * field = (*cellfields)[name];
+  field->readBindingSettings(*cellfields->porousMedium);
+  field->doSolidifyMechanics = true;
+  if (field->tethers()) {
+    cellfields->tethering = true;
+    if (field->binding.tetherShearMin > 0 || field->binding.tetherShearMax < std::numeric_limits<T>::infinity()) {
+      cellfields->tetherShearWindow = true;
+    }
+    cellfields->rebuildAnchorNodes();
+  }
 }
 
 void HemoCell::setSolidifyTimeScaleSeperation(unsigned int separation) {
@@ -554,23 +647,27 @@ void HemoCell::enableBoundaryParticles(T boundaryRepulsionConstant, T boundaryRe
 }
 
 void HemoCell::initializeLatticeFromFlagMatrix(MultiBlockManagement3D const & management,
-                                               MultiScalarField3D<int> & flagMatrix) {
+                                               MultiScalarField3D<int> & flagMatrix,
+                                               Dynamics<T, DESCRIPTOR> * backgroundDynamics) {
   if (preInlet) { fatal("(HemoCell) With a pre-inlet, create the lattice with initializeLattice()."); }
   if (!(param::tau > 0)) {
     fatal("(HemoCell) Compute the lattice parameters (param::lbm_*_parameters()) before creating the lattice.");
   }
+  if (!backgroundDynamics) { backgroundDynamics = newFluidDynamics(*cfg); }
   if (lattice) { delete lattice; }
   lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
                                                    defaultMultiBlockPolicy3D().getCombinedStatistics(),
                                                    defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-                                                   new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+                                                   backgroundDynamics);
   defineDynamics(*lattice, flagMatrix, lattice->getBoundingBox(), new BounceBack<T, DESCRIPTOR>(1.), 0);
   lattice->toggleInternalStatistics(false);
   lattice->periodicity().toggleAll(false);
   latticeEquilibrium(1., {0., 0., 0.});
 }
 
-void HemoCell::initializeLattice(MultiBlockManagement3D const & management) {
+void HemoCell::initializeLattice(MultiBlockManagement3D const & management,
+                                 Dynamics<T, DESCRIPTOR> * backgroundDynamics) {
+  if (!backgroundDynamics) { backgroundDynamics = newFluidDynamics(*cfg); }
   if (lattice) { delete lattice; }
 
   if (!preInlet) {
@@ -588,17 +685,15 @@ void HemoCell::initializeLattice(MultiBlockManagement3D const & management) {
       lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(
           *domain_lattice_management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
           defaultMultiBlockPolicy3D().getCombinedStatistics(),
-          defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-          new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+          defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(), backgroundDynamics);
 
     } catch (const std::invalid_argument & e) {
       hlog << "(HemoCell) Using default domain management." << endl;
 
-      lattice =
-          new MultiBlockLattice3D<T, DESCRIPTOR>(management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
-                                                 defaultMultiBlockPolicy3D().getCombinedStatistics(),
-                                                 defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-                                                 new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+      lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
+                                                       defaultMultiBlockPolicy3D().getCombinedStatistics(),
+                                                       defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
+                                                       backgroundDynamics);
     }
 
     domain_lattice = lattice;
@@ -669,13 +764,11 @@ void HemoCell::initializeLattice(MultiBlockManagement3D const & management) {
   preinlet_lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(
       *preinlet_lattice_management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
       defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-      new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(), backgroundDynamics->clone());
   domain_lattice = new MultiBlockLattice3D<T, DESCRIPTOR>(
       *domain_lattice_management, defaultMultiBlockPolicy3D().getBlockCommunicator(),
       defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(),
-      new GuoExternalForceBGKdynamics<T, DESCRIPTOR>(1.0 / param::tau));
+      defaultMultiBlockPolicy3D().getMultiCellAccess<T, DESCRIPTOR>(), backgroundDynamics);
 
   if (!partOfpreInlet) {
     lattice = domain_lattice;
@@ -695,6 +788,67 @@ void HemoCell::doLoadBalance() {
 void HemoCell::doRestructure(bool checkpoint_avail) {
   hlog << "(HemoCell) (LoadBalancer) Restructuring Atomic Blocks on processors" << endl;
   loadBalancer->restructureBlocks(checkpoint_avail);
+}
+
+void HemoCell::checkTethering() {
+  if (!boundaryRepulsionEnabled) {
+    fatal("Transient binding (binding mode tethered) needs wall repulsion (enableBoundaryParticles()): it keeps "
+          "tethered vertices out of the wall nodes, and the adhesion force is applied at its updates.");
+  }
+  const plint envelope = domain_lattice->getMultiBlockManagement().getEnvelopeWidth();
+  if (envelope < 2) {
+    fatal("Transient binding (binding mode tethered) needs a fluid envelope of at least 2 (<domain><fluidEnvelope>), "
+          "so that a block finds the anchor nodes next to its bulk; it is ",
+          envelope, ".");
+  }
+  const plint updates = plint(cellfields->boundaryRepulsionTimescale);
+  const plint bindingEvery = plint(cellfields->solidifyTimescale);
+  for (unsigned int t = 0; t < cellfields->size(); t++) {
+    HemoCellField & type = *(*cellfields)[t];
+    if (!type.tethers()) { continue; }
+    HemoCellField::Binding & b = type.binding;
+    // A count of binding steps; the counter in the particle record is 16 bits wide.
+    const T steps = b.arrestTime / (T(bindingEvery) * param::dt);
+    if (steps > T(UINT16_MAX)) {
+      fatal("(Binding) ", type.name, ": <arrestTime> (", b.arrestTime, " s) is ", steps, " binding steps; at most ",
+            UINT16_MAX, " are counted. Bind less often or shorten it.");
+    }
+    b.arrestSteps = std::max(plint(1), plint(std::ceil(steps - 1e-9)));
+    // The friction uses the vertex velocity of the last update and is held
+    // for the adhesion update interval: explicit, stable while the fluid at
+    // a node is not slowed by more than half its velocity per interval. With
+    // n_v tethered vertices per node, estimated from the mean edge length l
+    // of the mesh (vertex density 2 / (sqrt(3) l^2) of a regular triangle
+    // mesh, at least one per node).
+    const T edge = type.mechanics->cellConstants.edge_mean_eq;
+    const T perNode = std::max(T(1), T(2) / (std::sqrt(T(3)) * edge * edge));
+    const T bound = b.tetherFriction * T(updates) * perNode;
+    const T gammaSI = b.tetherFriction * param::dm / param::dt * 1e6; // pN s/um
+    if (bound > 0.5) {
+      fatal("(Binding) ", type.name, ": <tetherFriction> (", gammaSI, " pN s/um, ", b.tetherFriction,
+            " in lattice units) is unstable with the adhesion update interval ", updates, " and ", perNode,
+            " vertices per node: gamma * interval * vertices = ", bound,
+            " must be at most 0.5, i.e. <tetherFriction> at most ", gammaSI * 0.5 / bound, " pN s/um.");
+    }
+    const T forcePN = b.tetherForce * param::df * 1e12;
+    const T rangeUm = b.tetherRange * param::dx * 1e6;
+    hlog << "(Binding) " << type.name << ": tethers with k_t = " << forcePN << " pN (" << b.tetherForce
+         << " lattice force units) within r_t = " << rangeUm << " um (" << b.tetherRange
+         << " lattice spacings) of active anchor nodes; well depth 2/3 k_t r_t = "
+         << T(2) / 3 * forcePN * 1e-12 * rangeUm * 1e-6 / param::kBT_p << " kBT. Friction gamma_t = " << gammaSI
+         << " pN s/um (" << b.tetherFriction << " in lattice units; stability: " << bound << " of 0.5 with " << perNode
+         << " vertices per node and the adhesion update interval " << updates
+         << "). Anchors active at shear rates from " << b.tetherShearMin << " to " << b.tetherShearMax
+         << " 1/s. Tethered with at least " << b.minTetheredVertices << " vertices; binds after " << b.arrestSteps
+         << " binding steps (" << T(b.arrestSteps * bindingEvery) * param::dt << " s) tethered and slower than "
+         << b.arrestSpeed * param::dx / param::dt << " m/s." << endl;
+#ifdef FORCE_LIMIT
+    if (b.tetherForce > 0.5 * param::f_limit) {
+      hlog << "(Binding) WARNING: " << type.name << ": k_t (" << forcePN
+           << " pN) exceeds half of FORCE_LIMIT, which caps repulsion and adhesion together per vertex." << endl;
+    }
+#endif
+  }
 }
 
 void HemoCell::sanityCheck() {
@@ -760,6 +914,62 @@ void HemoCell::sanityCheck() {
             cellfields->interiorViscosityEntireGridTimescale,
             ") are not multiples of the particle velocity update interval (",
             cellfields->particleVelocityUpdateTimescale, ").");
+    }
+  }
+
+  // The wall update needs synchronised particle envelopes (cell vertices
+  // protect nodes from conversion) and runs after the particle update.
+  if (PorousMedium * porous = cellfields->porousMedium) {
+    if (porous->wallUpdateEvery() == 0) { porous->setWallUpdateEvery(cellfields->particleVelocityUpdateTimescale); }
+    if (porous->wallUpdateEvery() % plint(cellfields->particleVelocityUpdateTimescale) != 0) {
+      fatal("The porous wall update interval (", porous->wallUpdateEvery(),
+            ") is not a multiple of the particle velocity update interval (",
+            cellfields->particleVelocityUpdateTimescale, ").");
+    }
+    hlog << "(HemoCell) (SanityCheck) Porous medium: walls are updated every " << porous->wallUpdateEvery()
+         << " iterations." << endl;
+  }
+  if (cellfields->scalars) { cellfields->scalars->checkBoundaries(); }
+  if (cellfields->reactions) { cellfields->reactions->checkTimeStep(); }
+  // Binding needs synchronised particle envelopes (complete cells).
+  if (cellfields->solidifyTimescale == 0) {
+    cellfields->solidifyTimescale = cellfields->particleVelocityUpdateTimescale;
+  }
+  if (global.enableSolidifyMechanics) {
+    if (!cellfields->porousMedium) {
+      fatal("<parameters><enableSolidifyMechanics> needs a <porousMedium> section: bound cells become solid fraction "
+            "of one of its components.");
+    }
+    if (cellfields->solidifyTimescale % cellfields->particleVelocityUpdateTimescale != 0) {
+      fatal("The binding interval (setSolidifyTimeScaleSeperation(), ", cellfields->solidifyTimescale,
+            ") is not a multiple of the particle velocity update interval (",
+            cellfields->particleVelocityUpdateTimescale, ").");
+    }
+  } else {
+    for (unsigned int i = 0; i < cellfields->size(); i++) {
+      if ((*cellfields)[i]->doSolidifyMechanics) {
+        hlog << "(HemoCell) (SanityCheck) WARNING: " << (*cellfields)[i]->name
+             << " binds (enableSolidifyMechanics()), but <parameters><enableSolidifyMechanics> is 0: no binding "
+                "step runs."
+             << endl;
+      }
+    }
+  }
+  if (global.enableSolidifyMechanics && cellfields->tethering) { checkTethering(); }
+  if (cellfields->porousMedium && !boundaryRepulsionEnabled && cellfields->size() > 0) {
+    hlog << "(HemoCell) (SanityCheck) WARNING: a porous medium without wall repulsion "
+            "(enableBoundaryParticles()): cells are not kept out of dense porous nodes and clot walls, and a cell "
+            "with a vertex in a clot wall is deleted."
+         << endl;
+  }
+  for (int output : cellfields->desiredFluidOutputVariables) {
+    if (!cellfields->porousMedium && (output == OUTPUT_SOLID_FRACTION || output == OUTPUT_PERMEABILITY ||
+                                      output == OUTPUT_CLOT_WALL || output == OUTPUT_BINDING_SITES)) {
+      fatal("A porous-medium fluid output (OUTPUT_SOLID_FRACTION, OUTPUT_PERMEABILITY, OUTPUT_CLOT_WALL, "
+            "OUTPUT_BINDING_SITES) is requested, but the configuration has no <porousMedium>.");
+    }
+    if (!cellfields->scalars && output == OUTPUT_SCALARS) {
+      fatal("OUTPUT_SCALARS is requested, but the configuration has no <scalars>.");
     }
   }
 

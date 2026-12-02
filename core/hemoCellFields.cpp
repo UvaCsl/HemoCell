@@ -23,13 +23,16 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include <mpi.h>
 #include <algorithm>
+#include <map>
 #include <numeric>
 
 #include "hemoCellFields.h"
+#include "porousMedium.h"
+#include "reactionRules.h"
+#include "scalarTransport.h"
 #include "hemocell.h"
 #include "readPositionsBloodCells.h"
 #include "constantConversion.h"
-#include "bindingField.h"
 #include "interiorViscosity.h"
 
 #include "palabos3D.h"
@@ -52,17 +55,18 @@ HemoCellFields::HemoCellFields(MultiBlockLattice3D<T, DESCRIPTOR> & lattice_, un
   }
   MPI_Comm_dup(MPI_COMM_WORLD, &particleComm);
   createParticleField();
-  if (global.enableCEPACfield) { createCEPACfield(); }
   InitAfterLoadCheckpoint();
 }
 
 HemoCellFields::~HemoCellFields() {
-  if (CEPACfield) { delete CEPACfield; }
+  delete reactions;
+  delete scalars;
+  delete porousMedium;
+  for (plb::MultiScalarField3D<int> * field : repellingNodes) { delete field; }
   if (immersedParticles) { delete immersedParticles; }
   for (HemoCellField * field : cellFields) { delete field; }
   if (large_communicator) { delete large_communicator; }
   // After the particle fields, whose destructors may still use them.
-  delete bindingHelper;
   delete interiorViscosityHelper;
   int mpiFinalized = 0;
   MPI_Finalized(&mpiFinalized);
@@ -115,28 +119,6 @@ void HemoCellFields::createParticleField(SparseBlockStructure3D * sbStructure, T
   InitAfterLoadCheckpoint();
 }
 
-void HemoCellFields::createCEPACfield() {
-  SparseBlockStructure3D * sbStructure = lattice->getSparseBlockStructure().clone();
-  ThreadAttribution * tAttribution = lattice->getMultiBlockManagement().getThreadAttribution().clone();
-  plint refinement = lattice->getMultiBlockManagement().getRefinementLevel();
-  lattice->getBlockCommunicator();
-  CEPACfield = new MultiBlockLattice3D<T, CEPAC_DESCRIPTOR>(
-      MultiBlockManagement3D(*sbStructure, tAttribution, envelopeSize, refinement),
-      plb::defaultMultiBlockPolicy3D().getBlockCommunicator(), plb::defaultMultiBlockPolicy3D().getCombinedStatistics(),
-      plb::defaultMultiBlockPolicy3D().getMultiCellAccess<T, CEPAC_DESCRIPTOR>(),
-      new plb::AdvectionDiffusionBGKdynamics<T, CEPAC_DESCRIPTOR>(param::tau_CEPAC));
-
-  CEPACfield->periodicity().toggle(0, lattice->periodicity().get(0));
-  CEPACfield->periodicity().toggle(1, lattice->periodicity().get(1));
-  CEPACfield->periodicity().toggle(2, lattice->periodicity().get(2));
-
-  CEPACfield->toggleInternalStatistics(false);
-
-  integrateProcessingFunctional( // instead of integrateProcessingFunctional
-      new LatticeToPassiveAdvDiff3D<T, DESCRIPTOR, CEPAC_DESCRIPTOR>(1), lattice->getBoundingBox(), *lattice,
-      *CEPACfield, 1);
-}
-
 HemoCellField * HemoCellFields::addCellType(std::string name_, int constructType) {
   HemoCellField * cf = new HemoCellField(*this, name_, cellFields.size(), constructType);
   cellFields.push_back(cf);
@@ -163,26 +145,6 @@ HemoCellField * HemoCellFields::operator[](std::string name) {
 }
 
 //SAVING FUNCTIONS
-/* ******************* copyXMLreader2XMLwriter ***************************************** */
-void HemoCellFields::copyXMLreader2XMLwriter(plb::XMLreader const & reader, plb::XMLwriter & writer) {
-  std::string text = reader.getFirstText();
-  if (!text.empty()) { writer[reader.getName()].setString(text); }
-  std::vector<XMLreader *> const & children = reader.getChildren(reader.getFirstId());
-  for (pluint iNode = 0; iNode < children.size(); ++iNode) {
-    copyXMLreader2XMLwriter(*(children[iNode]), writer[reader.getName()]);
-  }
-}
-
-void HemoCellFields::copyXMLreader2XMLwriter(plb::XMLreaderProxy readerProxy, plb::XMLwriter & writer) {
-  std::string text;
-  readerProxy.read(text);
-  if (!text.empty()) { writer[readerProxy.getName()].setString(text); }
-  std::vector<XMLreader *> const & children = readerProxy.getChildren();
-  for (pluint iNode = 0; iNode < children.size(); ++iNode) {
-    copyXMLreader2XMLwriter(*(children[iNode]), writer[readerProxy.getName()]);
-  }
-}
-
 /*
  * Initialize variables that need to be loaded after a checkpoint AS WELL
  */
@@ -196,9 +158,6 @@ void HemoCellFields::InitAfterLoadCheckpoint() {
     immersedParticles->getComponent(blocks[iBlock]).cellFields = this;
     immersedParticles->getComponent(blocks[iBlock]).atomicBlockId = blocks[iBlock];
     immersedParticles->getComponent(blocks[iBlock]).atomicLattice = &lattice->getComponent(blocks[iBlock]);
-    if (global.enableCEPACfield && CEPACfield) {
-      immersedParticles->getComponent(blocks[iBlock]).CEPAClattice = &CEPACfield->getComponent(blocks[iBlock]);
-    }
     immersedParticles->getComponent(blocks[iBlock]).envelopeSize = envelopeSize;
 
     BlockLattice3D<T, DESCRIPTOR> * fluid = immersedParticles->getComponent(blocks[iBlock]).atomicLattice;
@@ -262,7 +221,6 @@ void HemoCellFields::load(XMLreader * documentXML, unsigned int & iter, Config *
     }
     plb::parallelIO::load(chkDir + "lattice", *hemocell.domain_lattice, true);
     plb::parallelIO::load(chkDir + "particleField", *domain_immersedParticles, true);
-    loadCEPACfield(chkDir);
   } else {
     pcout << "(HemoCell) (CellFields) loading checkpoint from non-checkpoint Config" << endl;
     std::string & chkDir = hemo::global.checkpointDirectory;
@@ -272,7 +230,6 @@ void HemoCellFields::load(XMLreader * documentXML, unsigned int & iter, Config *
     }
     plb::parallelIO::load(chkDir + "lattice", *hemocell.domain_lattice, true);
     plb::parallelIO::load(chkDir + "particleField", *domain_immersedParticles, true);
-    loadCEPACfield(chkDir);
   }
 
   InitAfterLoadCheckpoint();
@@ -293,10 +250,6 @@ void HemoCellFields::save(XMLreader * xmlr, unsigned int iter, Config * cfg) {
     renameFileToDotOld(outDir + "particleField.dat");
     renameFileToDotOld(outDir + "particleField.plb");
     renameFileToDotOld(outDir + "checkpoint.xml");
-    if (global.enableCEPACfield && CEPACfield) {
-      renameFileToDotOld(outDir + "CEPAC.dat");
-      renameFileToDotOld(outDir + "CEPAC.plb");
-    }
     if (hemocell.preInlet) {
       renameFileToDotOld(outDir + "PRE_lattice.dat");
       renameFileToDotOld(outDir + "PRE_lattice.plb");
@@ -314,7 +267,6 @@ void HemoCellFields::save(XMLreader * xmlr, unsigned int iter, Config * cfg) {
 
   plb::parallelIO::save(*hemocell.domain_lattice, outDir + "lattice", true);
   plb::parallelIO::save(*domain_immersedParticles, outDir + "particleField", true);
-  if (global.enableCEPACfield && CEPACfield) { plb::parallelIO::save(*CEPACfield, outDir + "CEPAC", true); }
 }
 
 namespace {
@@ -330,16 +282,51 @@ std::string particleLayout() {
   // No spaces: Palabos' XML reader reads strings up to the first space.
   layout << "record=" << sizeof(HemoCellParticle::serializeValues_t) << ",T=" << sizeof(T) << ",plint=" << sizeof(plint)
          << ",MATERIAL_INTEGRATION=" << HEMOCELL_MATERIAL_INTEGRATION;
-#ifdef SOLIDIFY_MECHANICS
-  layout << ",SOLIDIFY_MECHANICS";
-#endif
   return layout.str();
+}
+
+// Checkpoints of the former hemocell_solidify_mechanics variant mark their
+// particle layout with this suffix. The flag it stood for is now part of
+// every build, in what was padding before (zero in the records of the base
+// library), so their records are the same.
+const std::string formerSolidifySuffix = ",SOLIDIFY_MECHANICS";
+
+// Layout of the raw lattice cells (populations and external scalars) in the
+// lattice files of checkpoints.
+std::string latticeLayout(const std::string & descriptor, int q, int externalScalars, size_t sizeOfT) {
+  std::ostringstream layout;
+  layout << "descriptor=" << descriptor << ",q=" << q << ",externalScalars=" << externalScalars << ",T=" << sizeOfT;
+  return layout.str();
+}
+
+std::string latticeLayout() {
+  return latticeLayout(DESCRIPTOR<T>::name, DESCRIPTOR<T>::q, DESCRIPTOR<T>::ExternalField::numScalars, sizeof(T));
+}
+
+// Checkpoints written before the lattice layout was recorded all have
+// ForcedD3Q19Descriptor lattices (HemoCell 3.0 development versions and
+// earlier, with T = double).
+std::string legacyLatticeLayout() {
+  return latticeLayout("ForcedD3Q19", 19, 3, sizeof(double));
 }
 
 std::string trimmed(const std::string & text) {
   const std::string::size_type first = text.find_first_not_of(" \t\n\r");
   if (first == std::string::npos) { return ""; }
   return text.substr(first, text.find_last_not_of(" \t\n\r") - first + 1);
+}
+
+// The children of `element` into `writer`, recursively: repeated elements get
+// the ids 0, 1, ... in document order (written as id attributes), empty
+// elements are kept (an empty <porousMedium> switches the porous medium on).
+void copyConfiguration(const tinyxml2::XMLElement * element, plb::XMLwriter & writer) {
+  std::map<std::string, plint> occurrences;
+  for (const tinyxml2::XMLElement * child = element->FirstChildElement(); child; child = child->NextSiblingElement()) {
+    plb::XMLwriter & target = writer[child->Name()][occurrences[child->Name()]++];
+    const char * text = child->GetText();
+    target.setString(text ? trimmed(text) : std::string());
+    copyConfiguration(child, target);
+  }
 }
 
 // Registered cell types in type-index order, "name:vertices" separated by commas.
@@ -352,26 +339,39 @@ std::string cellTypeList(HemoCellFields & fields) {
 }
 } // namespace
 
-void HemoCellFields::saveCheckPointDescription(XMLreader * xmlr, unsigned int iter) {
+void HemoCellFields::saveCheckPointDescription(unsigned int iter) {
   XMLwriter xmlw;
-  std::string firstField = (*(xmlr->getChildren(xmlr->getFirstId())[0])).getName();
-  if (firstField == "Checkpoint") {
-    copyXMLreader2XMLwriter((*xmlr)["Checkpoint"]["hemocell"], xmlw["Checkpoint"]);
-  } else {
-    copyXMLreader2XMLwriter((*xmlr)["hemocell"], xmlw["Checkpoint"]);
-  }
+  // From HemoCell's own reading of the file: Palabos' XMLreader gives every
+  // occurrence of a repeated element without an id attribute the same id,
+  // so it keeps only the last <component> or <species>.
+  plb::XMLwriter & configuration = xmlw["Checkpoint"]["hemocell"];
+  configuration.setString("");
+  copyConfiguration(hemocell.cfg->hemocellElement(), configuration);
   xmlw["Checkpoint"]["General"]["Iteration"].set(iter);
   xmlw["Checkpoint"]["General"]["OutDirectory"].set(plb::global::directories().getOutputDir());
   // State that cannot be re-derived from the input files at restart.
   xmlw["Checkpoint"]["General"]["NumberOfCells"].set(number_of_cells);
   xmlw["Checkpoint"]["General"]["LastOutputIteration"].set(hemocell.getLastOutputIteration());
   // Build fingerprint, checked by load().
+  xmlw["Checkpoint"]["General"]["LatticeLayout"].set(latticeLayout());
   xmlw["Checkpoint"]["General"]["ParticleLayout"].set(particleLayout());
   xmlw["Checkpoint"]["General"]["CellTypes"].set(cellTypeList(*this));
   // For the record (compared at restart, with a warning only).
   xmlw["Checkpoint"]["General"]["BuildConfiguration"].set(std::string(HEMOCELL_BUILD_CONFIGURATION));
   xmlw["Checkpoint"]["General"]["dx"].set(param::dx, 17);
   xmlw["Checkpoint"]["General"]["dt"].set(param::dt, 17);
+  if (porousMedium) {
+    // Checked by PorousMedium::restore().
+    xmlw["Checkpoint"]["General"]["PorousMedium"]["Format"].set(1);
+    xmlw["Checkpoint"]["General"]["PorousMedium"]["Components"].set(porousMedium->componentRecord());
+    xmlw["Checkpoint"]["General"]["PorousMedium"]["WallResistance"].set(porousMedium->wallResistance(), 17);
+    xmlw["Checkpoint"]["General"]["PorousMedium"]["BoundCells"].set(porousMedium->boundCellsRecord());
+    xmlw["Checkpoint"]["General"]["PorousMedium"]["DepositedVolume"].set(porousMedium->depositedSolidVolume(), 17);
+  }
+  if (scalars) {
+    // Checked by ScalarTransport::restore().
+    xmlw["Checkpoint"]["General"]["Scalars"]["Species"].set(scalars->speciesRecord());
+  }
 
   const std::string file = hemo::global.checkpointDirectory + "checkpoint.xml";
   global::mpi().barrier(); // all data files are complete
@@ -383,6 +383,41 @@ void HemoCellFields::saveCheckPointDescription(XMLreader * xmlr, unsigned int it
 }
 
 void HemoCellFields::checkCheckPointFingerprint(XMLreader & documentXML) {
+  // The lattice files hold raw cells: only a build with the same cell layout can read them.
+  std::string lattice;
+  bool recorded = true;
+  try {
+    documentXML["Checkpoint"]["General"]["LatticeLayout"].read(lattice);
+    lattice = trimmed(lattice);
+  } catch (plb::PlbIOException & e) {
+    lattice = legacyLatticeLayout();
+    recorded = false;
+  }
+  if (lattice != latticeLayout()) {
+    fatal("(Checkpoint) The checkpoint's lattice has the cell layout \"", lattice, "\"",
+          recorded ? "" : " (it records none; it was written before HemoCell recorded it)", ", this build has \"",
+          latticeLayout(),
+          "\"; its lattice files cannot be read by this build. Restart it with the version that wrote it.");
+  }
+
+  // A porous medium checkpoint holds fields that a run without one would drop.
+  bool porousCheckpoint = true;
+  try {
+    std::string components;
+    documentXML["Checkpoint"]["General"]["PorousMedium"]["Components"].read(components);
+  } catch (plb::PlbIOException & e) { porousCheckpoint = false; }
+  if (porousCheckpoint && !porousMedium) {
+    fatal("(Checkpoint) The checkpoint has a porous medium, this run has none (no <porousMedium> section).");
+  }
+  bool scalarCheckpoint = true;
+  try {
+    std::string species;
+    documentXML["Checkpoint"]["General"]["Scalars"]["Species"].read(species);
+  } catch (plb::PlbIOException & e) { scalarCheckpoint = false; }
+  if (scalarCheckpoint && !scalars) {
+    fatal("(Checkpoint) The checkpoint has scalars, this run has none (no <scalars> section).");
+  }
+
   std::string layout, types;
   T dx = 0, dt = 0;
   try {
@@ -392,6 +427,11 @@ void HemoCellFields::checkCheckPointFingerprint(XMLreader & documentXML) {
     documentXML["Checkpoint"]["General"]["dt"].read(dt);
     layout = trimmed(layout);
     types = trimmed(types);
+    if (layout.size() > formerSolidifySuffix.size() &&
+        layout.compare(layout.size() - formerSolidifySuffix.size(), formerSolidifySuffix.size(),
+                       formerSolidifySuffix) == 0) {
+      layout.erase(layout.size() - formerSolidifySuffix.size());
+    }
   } catch (plb::PlbIOException & e) {
     hlog << "(HemoCell) (CellFields) WARNING: the checkpoint has no build fingerprint (written by an older version); "
             "it cannot be checked that it matches this build and cell types."
@@ -419,16 +459,6 @@ void HemoCellFields::checkCheckPointFingerprint(XMLreader & documentXML) {
   if (!configuration.empty() && configuration != HEMOCELL_BUILD_CONFIGURATION) {
     hlog << "(HemoCell) (CellFields) WARNING: the checkpoint was written with the compile-time configuration "
          << configuration << ", this build has " << HEMOCELL_BUILD_CONFIGURATION << "." << endl;
-  }
-}
-
-void HemoCellFields::loadCEPACfield(const std::string & checkpointDirectory) {
-  if (!(global.enableCEPACfield && CEPACfield)) { return; }
-  // Checkpoints written before the CEPAC field was saved do not contain it.
-  if (file_exists(checkpointDirectory + "CEPAC.plb")) {
-    plb::parallelIO::load(checkpointDirectory + "CEPAC", *CEPACfield, true);
-  } else {
-    hlog << "(HemoCell) (CellFields) WARNING: checkpoint contains no CEPAC field, it keeps its initial state." << endl;
   }
 }
 
@@ -721,7 +751,10 @@ void HemoCellFields::syncEnvelopes() {
       if (MPI_SUCCESS != MPI_Wait(&recv_reqs[i], &status)) {
         fatal("(syncEnvelopes) MPI_Wait failed with error ", status.MPI_ERROR, ".");
       }
-      //Get Offsets and Destinations
+      // The reply holds the requested cells for all overlaps with its sender;
+      // it is unpacked once per overlap, shifted by that overlap's offset
+      // (receive() shifts copies, the reply stays as received). Particles
+      // that land outside the receiving block's particle field are dropped.
       for (CommunicationInfo3D const * info : recv_infos[recv_procs_v[i]]) {
         HemoCellParticleField & toBlock = immersedParticles->getComponent(info->toBlockId);
         toBlock.getDataTransfer().receive(info->toDomain, recvBuffers[i], info->absoluteOffset);
@@ -835,34 +868,123 @@ void HemoCellFields::applyBoundaryRepulsionForce(bool resetFirst) {
   global.statistics.getCurrent().stop();
 }
 
-void HemoCellFields::HemoPopulateBoundaryParticles::processGenericBlocks(Box3D domain,
-                                                                         std::vector<AtomicBlock3D *> blocks) {
-  dynamic_cast<HemoCellParticleField *>(blocks[0])->populateBoundaryParticles();
-}
 void HemoCellFields::populateBoundaryParticles() {
-  vector<MultiBlock3D *> wrapper;
-  wrapper.push_back(immersedParticles);
-  HemoPopulateBoundaryParticles * fnct = new HemoPopulateBoundaryParticles();
-  applyProcessingFunctional(fnct, immersedParticles->getBoundingBox(), wrapper);
-}
-
-void HemoCellFields::HemoPopulateBindingSites::processGenericBlocks(Box3D domain, std::vector<AtomicBlock3D *> blocks) {
-  dynamic_cast<HemoCellParticleField *>(blocks[0])->populateBindingSites(domain);
-}
-void HemoCellFields::populateBindingSites(plb::Box3D * box) {
-  //Initialize bindingField before entering functional
-  bindingFieldHelper::get(*this);
-
-  vector<MultiBlock3D *> wrapper;
-  wrapper.push_back(immersedParticles);
-  Box3D domain;
-  if (box) {
-    domain = *box;
-  } else {
-    domain = immersedParticles->getBoundingBox();
+  // The domain lattice with its particles and the porous medium, and the
+  // pre-inlet lattice with its particles. Every rank exchanges both fields.
+  MultiBlockLattice3D<T, DESCRIPTOR> * lattices[2] = {hemocell.domain_lattice ? hemocell.domain_lattice : lattice,
+                                                      hemocell.preInlet ? hemocell.preinlet_lattice : nullptr};
+  MultiParticleField3D<HemoCellParticleField> * fields[2] = {domain_immersedParticles, preinlet_immersedParticles};
+  for (int part = 0; part < 2; part++) {
+    if (!lattices[part] || !fields[part]) { continue; }
+    MultiBlockLattice3D<T, DESCRIPTOR> & fluid = *lattices[part];
+    const MultiBlockManagement3D & management = fluid.getMultiBlockManagement();
+    if (!repellingNodes[part]) {
+      // Two layers more than the lattice: the list reaches one layer beyond
+      // the lattice block and looks one further for nodes that do not repel.
+      repellingNodes[part] = new MultiScalarField3D<int>(
+          MultiBlockManagement3D(fluid.getSparseBlockStructure(), management.getThreadAttribution().clone(),
+                                 management.getEnvelopeWidth() + 2, management.getRefinementLevel()),
+          defaultMultiBlockPolicy3D().getBlockCommunicator(), defaultMultiBlockPolicy3D().getCombinedStatistics(),
+          defaultMultiBlockPolicy3D().getMultiScalarAccess<int>(), 0);
+    }
+    MultiScalarField3D<int> & repelling = *repellingNodes[part];
+    for (int axis = 0; axis < 3; axis++) { repelling.periodicity().toggle(axis, fluid.periodicity().get(axis)); }
+    // The bulk of every block from its lattice block (its own envelope need not hold the walls).
+    for (plint bid : repelling.getLocalInfo().getBlocks()) {
+      ScalarField3D<int> & flags = repelling.getComponent(bid);
+      const BlockLattice3D<T, DESCRIPTOR> & block = fluid.getComponent(bid);
+      const std::vector<char> * dense = part == 0 && porousMedium ? porousMedium->repulsiveNodes(bid) : nullptr;
+      SmartBulk3D bulk(management, bid);
+      const Box3D local = bulk.toLocal(bulk.getBulk());
+      const plint ox = block.getLocation().x - flags.getLocation().x,
+                  oy = block.getLocation().y - flags.getLocation().y,
+                  oz = block.getLocation().z - flags.getLocation().z;
+      const plint ny = block.getNy(), nz = block.getNz();
+      for (plint x = local.x0; x <= local.x1; x++) {
+        for (plint y = local.y0; y <= local.y1; y++) {
+          for (plint z = local.z0; z <= local.z1; z++) {
+            flags.get(x + ox, y + oy, z + oz) =
+                block.get(x, y, z).getDynamics().isBoundary() || (dense && (*dense)[(x * ny + y) * nz + z]);
+          }
+        }
+      }
+    }
+    repelling.duplicateOverlaps(modif::staticVariables);
+    for (plint bid : fields[part]->getLocalInfo().getBlocks()) {
+      fields[part]->getComponent(bid).populateBoundaryParticles(repelling.getComponent(bid));
+    }
   }
-  HemoPopulateBindingSites * fnct = new HemoPopulateBindingSites();
-  applyProcessingFunctional(fnct, domain, wrapper);
+}
+
+void HemoCellFields::populateBindingSites(plb::Box3D * box) {
+  if (!porousMedium) {
+    fatal("(HemoCell) Binding sites belong to the porous medium: add a <porousMedium> section to the configuration.");
+  }
+  porousMedium->addWallBindingSites(box ? *box : hemocell.domain_lattice->getBoundingBox());
+}
+
+void HemoCellFields::bindCells() {
+  PorousMedium & porous = *porousMedium;
+  plint radius = 0;
+  bool direct = false;
+  for (HemoCellField * type : cellFields) {
+    if (type->doSolidifyMechanics && type->binding.mode == HemoCellField::Binding::Direct) {
+      direct = true;
+      radius = std::max(radius, plint(std::ceil(type->binding.distance)));
+    }
+  }
+  // The particles of the domain; pre-inlet ranks own none of its blocks but
+  // take part in the collective steps.
+  const std::vector<plint> & blocks = domain_immersedParticles->getLocalInfo().getBlocks();
+  plint flagged = 0;
+  if (direct) {
+    for (plint bid : blocks) {
+      flagged += domain_immersedParticles->getComponent(bid).flagBindingParticles(porous, radius);
+    }
+  }
+  if (tethering) {
+    // Flagged particles first, then the tethered cells per type: one reduction.
+    std::vector<plint> counts(1 + cellFields.size(), 0), tethered(cellFields.size(), 0);
+    for (plint bid : blocks) { flagged += domain_immersedParticles->getComponent(bid).arrestTetheredCells(tethered); }
+    counts[0] = flagged;
+    std::copy(tethered.begin(), tethered.end(), counts.begin() + 1);
+    plb::global::mpi().allReduceVect(counts, MPI_SUM);
+    flagged = counts[0];
+    porous.setTetheredCells(std::vector<plint>(counts.begin() + 1, counts.end()));
+  } else {
+    plb::global::mpi().reduceAndBcast(flagged, MPI_SUM);
+  }
+  // Most binding steps bind nothing: then skip the particle and porous communication.
+  if (flagged == 0) { return; }
+  syncEnvelopes();
+  std::vector<plint> bound(cellFields.size(), 0);
+  double volume = 0;
+  for (plint bid : blocks) { domain_immersedParticles->getComponent(bid).depositBoundCells(porous, bound, volume); }
+  porous.exchangeEnvelopes();
+  porous.refreshResistance();
+  porous.countBoundCells(bound, volume);
+}
+
+void HemoCellFields::rebuildAnchorNodes() {
+  if (!tethering || !porousMedium) { return; }
+  for (plint bid : domain_immersedParticles->getLocalInfo().getBlocks()) {
+    domain_immersedParticles->getComponent(bid).rebuildAnchorNodes(porousMedium->bindingNodes().getComponent(bid),
+                                                                   porousMedium->bindingNodeList(bid));
+  }
+}
+
+void HemoCellFields::applyAdhesionForce() {
+  global.statistics.getCurrent()["adhesionForce"].start();
+  for (plint bid : domain_immersedParticles->getLocalInfo().getBlocks()) {
+    domain_immersedParticles->getComponent(bid).applyAdhesionForce();
+  }
+  global.statistics.getCurrent().stop();
+}
+
+void HemoCellFields::markTetheredVertices() {
+  for (plint bid : domain_immersedParticles->getLocalInfo().getBlocks()) {
+    domain_immersedParticles->getComponent(bid).markTetheredVertices();
+  }
 }
 void HemoCellFields::HemoupdateResidenceTime::processGenericBlocks(Box3D domain, std::vector<AtomicBlock3D *> blocks) {
   dynamic_cast<HemoCellParticleField *>(blocks[0])->updateResidenceTime(rtime);
@@ -967,26 +1089,6 @@ void HemoCellFields::deleteNonLocalParticles(int envelope) {
   global.statistics.getCurrent().stop();
 }
 
-void HemoCellFields::HemoSolidifyCells::processGenericBlocks(Box3D domain, std::vector<AtomicBlock3D *> blocks) {
-  HemoCellParticleField * pf = dynamic_cast<HemoCellParticleField *>(blocks[0]);
-  pf->solidifyCells();
-}
-void HemoCellFields::solidifyCells() {
-  vector<MultiBlock3D *> wrapper;
-  wrapper.push_back(immersedParticles);
-  applyProcessingFunctional(new HemoSolidifyCells(), immersedParticles->getBoundingBox(), wrapper);
-}
-
-void HemoCellFields::HemoPrepareSolidification::processGenericBlocks(Box3D domain,
-                                                                     std::vector<AtomicBlock3D *> blocks) {
-  HemoCellParticleField * pf = dynamic_cast<HemoCellParticleField *>(blocks[0]);
-  pf->prepareSolidification();
-}
-void HemoCellFields::prepareSolidification() {
-  vector<MultiBlock3D *> wrapper;
-  wrapper.push_back(immersedParticles);
-  applyProcessingFunctional(new HemoPrepareSolidification(), immersedParticles->getBoundingBox(), wrapper);
-}
 
 HemoCellFields::HemoInternalGridPointsMembrane * HemoCellFields::HemoInternalGridPointsMembrane::clone() const {
   return new HemoCellFields::HemoInternalGridPointsMembrane(*this);
@@ -1027,20 +1129,8 @@ HemoCellFields::HemoGetParticles * HemoCellFields::HemoGetParticles::clone() con
 HemoCellFields::HemoSetParticles * HemoCellFields::HemoSetParticles::clone() const {
   return new HemoCellFields::HemoSetParticles(*this);
 }
-HemoCellFields::HemoPopulateBoundaryParticles * HemoCellFields::HemoPopulateBoundaryParticles::clone() const {
-  return new HemoCellFields::HemoPopulateBoundaryParticles(*this);
-}
 HemoCellFields::HemoDeleteNonLocalParticles * HemoCellFields::HemoDeleteNonLocalParticles::clone() const {
   return new HemoCellFields::HemoDeleteNonLocalParticles(*this);
-}
-HemoCellFields::HemoSolidifyCells * HemoCellFields::HemoSolidifyCells::clone() const {
-  return new HemoCellFields::HemoSolidifyCells(*this);
-}
-HemoCellFields::HemoPrepareSolidification * HemoCellFields::HemoPrepareSolidification::clone() const {
-  return new HemoCellFields::HemoPrepareSolidification(*this);
-}
-HemoCellFields::HemoPopulateBindingSites * HemoCellFields::HemoPopulateBindingSites::clone() const {
-  return new HemoCellFields::HemoPopulateBindingSites(*this);
 }
 HemoCellFields::HemoupdateResidenceTime * HemoCellFields::HemoupdateResidenceTime::clone() const {
   return new HemoCellFields::HemoupdateResidenceTime(*this);

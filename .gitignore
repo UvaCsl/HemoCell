@@ -38,7 +38,6 @@ rules.ninja
 /cases/AR2/AR2
 /cases/AR2_pulsatile/AR2_pulsatile
 /cases/AR2_stiff/AR2_stiff
-/cases/CEPAC/CEPAC
 /cases/atherosclerosis/atherosclerosis
 /cases/cellCollision/cellCollision
 /cases/cellCollision_sphere/cellCollision_sphere
@@ -53,6 +52,7 @@ rules.ninja
 /cases/pipeflow_interior_viscosity/pipeflow_interior_viscosity
 /cases/pipeflow_wbc/pipeflow_wbc
 /cases/preinlet_shear/preinlet_shear
+/cases/scalar_shear/scalar_shear
 /cases/solidify_example/solidify_example
 /cases/stenosis/stenosis
 /cases/stent_strut/stent_strut
@@ -61,6 +61,9 @@ rules.ninja
 /cases/stl_preinlet/stl_preinlet
 /cases/stretchCell_interior_viscosity/stretchCell_interior_viscosity
 /cases/stretchMalaria/stretchMalaria
+/cases/thrombus_example/thrombus_example
+/cases/platelet_tethering/platelet_tethering
+/cases/thrombus_channel/thrombus_channel
 /cases/unbounded/unbounded
 /cases/vasoconstriction_pipe/vasoconstriction_pipe
 # packCells binary and generated positions: see tools/packCells/.gitignore.

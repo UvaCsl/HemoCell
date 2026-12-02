@@ -21,7 +21,6 @@
     <angleStenosis> 80 </angleStenosis> <!-- in degrees -->
     <widthChannel> 25 </widthChannel> <!-- in um -->
     <heightChannel> 70 </heightChannel> <!-- in um -->
-	<enableCEPACfield>0</enableCEPACfield>
     <enableSolidifyMechanics>1</enableSolidifyMechanics>
 </parameters>
 
@@ -45,6 +44,16 @@
     <kRep> 5.0 </kRep> <!-- Repulsion constant: force at the cutoff distance [pN] -->
     <RepCutoff> 0.7 </RepCutoff> <!-- RepulsionCutoff -->
 </domain>
+
+<porousMedium> <!-- Bound platelets deposit solid fraction 1 of "platelet" in the nodes they cover (PLT.xml); it is impermeable, so these nodes become clot walls at the next wall update, as the former solidification made them walls -->
+    <bindingSolidFraction> 0.5 </bindingSolidFraction> <!-- nodes with at least this solid fraction of binding components bind further platelets -->
+    <component>
+        <name> platelet </name>
+        <permeabilityLaw> impermeable </permeabilityLaw>
+        <referenceSolidFraction> 1 </referenceSolidFraction> <!-- impermeable from this solid fraction on -->
+        <bindsPlatelets> 1 </bindsPlatelets>
+    </component>
+</porousMedium>
 
 <sim>
     <tmax> 50000 </tmax> <!-- total number of iterations -->

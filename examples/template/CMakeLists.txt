@@ -13,7 +13,6 @@ add_executable(${EXEC_NAME} "${CMAKE_CURRENT_SOURCE_DIR}/${MAIN}.cpp")
 # linked to include specific library features, such as:
 # - `${PROJECT_NAME}`: the default library
 # - `${PROJECT_NAME}_interior_viscosity`: enables interior viscosity
-# - `${PROJECT_NAME}_solidify_mechanics`: enables solidification mechanics
 # - `${PROJECT_NAME}_parmetis`: enables linking with PARMETIS/METIS
 # The libraries carry their dependencies (Palabos, MPI, HDF5) and compile
 # definitions, so linking one of them is all that is needed.

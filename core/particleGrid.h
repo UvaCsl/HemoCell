@@ -47,12 +47,14 @@ inline plint nearestNode(T x) {
  * lattice nodes.
  *
  * Used for short-range neighbour searches (particle-particle repulsion,
- * particle-wall repulsion, solidification). Each particle is assigned to the
- * nearest node, nearestNode(position - location), per axis. Particles whose
- * node falls outside `[0,nx) x [0,ny) x [0,nz)` are not binned.
+ * particle-wall repulsion, binding). Each particle is assigned to the
+ * nearest node, nearestNode(position - location), per axis. The grid covers
+ * the block-local nodes `[-margin, n + margin)` per axis (`margin` layers
+ * around the block); particles whose node falls outside are not binned.
+ * Node coordinates are block-local throughout, so they may be negative.
  *
- * Storage is compressed (CSR-like): `nodeStart` holds `nx*ny*nz+1` offsets
- * into `particleIndices`, so the particles of node `n` are
+ * Storage is compressed (CSR-like): `nodeStart` holds one offset per grid
+ * node plus one into `particleIndices`, so the particles of node `n` are
  * `particleIndices[nodeStart[n] .. nodeStart[n+1])`. Unlike the previous
  * fixed-capacity grid there is no limit on the number of particles per node,
  * and no capacity checks are needed while filling it. Within a node, particle
@@ -71,27 +73,35 @@ public:
    * @param[in] particles  Particles of the atomic block (absolute lattice coordinates).
    * @param[in] location   Absolute lattice position of node (0,0,0) of the block.
    * @param[in] nx,ny,nz   Number of lattice nodes of the block along each axis.
+   * @param[in] margin     Layers of nodes around the block that the grid covers as well (>= 0).
    *
-   * Cost: O(nx*ny*nz + particles.size()). Buffers are reused between builds.
+   * Cost: O(grid nodes + particles.size()). Buffers are reused between builds.
    */
-  void build(const std::vector<HemoCellParticle> & particles, const plb::Dot3D & location, plint nx, plint ny,
-             plint nz);
+  void build(const std::vector<HemoCellParticle> & particles, const plb::Dot3D & location, plint nx, plint ny, plint nz,
+             plint margin = 0);
 
-  /// Linear index of block-local node (x,y,z); the caller guarantees it is inside the grid.
-  inline unsigned int index(plint x, plint y, plint z) const { return z + nz * (y + ny * x); }
+  /// Linear index of block-local node (x,y,z); the caller guarantees it is inside the grid
+  /// (`-margin <= x < nx + margin`, likewise y and z).
+  inline unsigned int index(plint x, plint y, plint z) const {
+    return (z + margin) + gz * ((y + margin) + gy * (x + margin));
+  }
   /// First particle index of node @p node (see class description).
   inline const unsigned int * begin(unsigned int node) const { return particleIndices.data() + nodeStart[node]; }
   /// One past the last particle index of node @p node.
   inline const unsigned int * end(unsigned int node) const { return particleIndices.data() + nodeStart[node + 1]; }
   /// Number of particles binned in node @p node.
   inline unsigned int count(unsigned int node) const { return nodeStart[node + 1] - nodeStart[node]; }
+  /// Nodes of the block along each axis (without the margin).
   inline plint getNx() const { return nx; }
   inline plint getNy() const { return ny; }
   inline plint getNz() const { return nz; }
+  /// Layers of nodes the grid covers around the block.
+  inline plint getMargin() const { return margin; }
 
 private:
-  plint nx = 0, ny = 0, nz = 0;
-  std::vector<unsigned int> nodeStart;       ///< nx*ny*nz+1 offsets into particleIndices
+  plint nx = 0, ny = 0, nz = 0, margin = 0;
+  plint gx = 0, gy = 0, gz = 0;              ///< nodes of the grid per axis, margin included
+  std::vector<unsigned int> nodeStart;       ///< gx*gy*gz+1 offsets into particleIndices
   std::vector<unsigned int> particleIndices; ///< particle indices, grouped per node
   std::vector<unsigned int> nodeOfParticle;  ///< scratch: node of each particle (or sentinel)
 };
@@ -107,9 +117,11 @@ private:
  * visited exactly once). Pairs further apart than one grid node are not found,
  * so @p r_cutoff should not exceed one lattice spacing.
  *
- * Nodes on the upper x, y and z faces of the grid only act as neighbours of
- * interior nodes; pairs entirely within those outermost envelope layers are
- * skipped, as in the original implementation.
+ * Every node of the grid, its margin included, is visited, so a particle in
+ * a node of the block gets the force of every partner within one node of it
+ * when the grid has a margin of at least 1 (partners outside the grid are
+ * not seen). Pairs are visited in the order of their first node (x, then y,
+ * then z ascending).
  *
  * The caller resets `force_repulsion` beforehand. Coincident particles
  * (distance 0) yield a non-finite force; this is not checked.
