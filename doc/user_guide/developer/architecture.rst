@@ -79,7 +79,10 @@ One time step
    large-envelope communication structure (see below). Every
    ``exitSignalCheckInterval`` iterations: collective exit-signal check.
 #. **Repulsion** (if enabled and due): particle-particle repulsion resets and
-   recomputes ``sv.force_repulsion``; wall repulsion adds to it.
+   recomputes ``sv.force_repulsion``; wall repulsion adds to it, and with
+   transient binding (mode ``tethered``) so does the adhesion to anchor nodes
+   (``applyAdhesionForce()``, at wall-repulsion steps). The sum is capped at
+   ``FORCE_LIMIT`` (``capRepulsionForce()``).
 #. **Force spreading.** For every particle (including envelope copies) compute
    the IBM kernel (``kernelMethod``, default ``interpolationCoefficientsPhi2``:
    2x2x2 nodes, wall nodes skipped, weights renormalised), cap ``sv.force`` at
@@ -95,16 +98,19 @@ One time step
    solid fractions (then the resistance and the binding and repulsion lists)
    but never lattice dynamics; see :ref:`reactions`.
 #. **Velocity interpolation** (every ``particleVelocityUpdateTimescale``
-   iterations): interpolate ``sv.v`` from the kernel nodes computed in step 3,
-   then ``syncEnvelopes()``.
+   iterations): interpolate ``sv.v`` from the kernel nodes computed in step 3;
+   at binding steps with transient binding the owners mark their tethered
+   vertices (``markTetheredVertices()``); then ``syncEnvelopes()``.
 #. **Binding** (with ``<enableSolidifyMechanics>``, every
    ``solidifyTimescale`` iterations, a multiple of the velocity update
    interval): ``HemoCellFields::bindCells()``. Owners flag the vertices of
-   binding cell types near binding nodes; if any rank flagged one,
-   ``syncEnvelopes()`` copies the flags, every block deposits the inner nodes
-   of the flagged complete cells into the solid fraction of its bulk nodes
-   and removes all their particles, and the porous fields are exchanged and
-   refreshed; see :ref:`binding`.
+   binding cell types near binding nodes (mode ``direct``; in mode
+   ``tethered`` every block that holds a complete cell updates its arrest
+   counter from the tether marks and flags the cell once it is arrested); if
+   any rank flagged one, ``syncEnvelopes()`` copies the flags, every block
+   deposits the inner nodes of the flagged complete cells into the solid
+   fraction of its bulk nodes and removes all their particles, and the porous
+   fields are exchanged and refreshed; see :ref:`binding`.
 #. **Clot walls** (with a porous medium, every ``wallUpdateEvery()``
    iterations, a multiple of the velocity update interval):
    ``PorousMedium::updateWalls()`` turns nodes whose resistance reached the

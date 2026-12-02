@@ -69,6 +69,8 @@ Where to go next
   map onto the simulation's lattice units, and how to choose ``dx`` and ``dt``.
 * :ref:`concepts/cell_model:The cell model` — how a cell is discretised and what
   forces act on its membrane.
+* :ref:`thrombus_model` — the porous medium, platelet binding, passive scalars
+  and reaction rules, and how they couple with the fluid and the cells.
 * :ref:`concepts/parallelism:Parallelism and performance` — how a simulation is
   split across processors.
 * :ref:`Creating your own HemoCell Case <Case:Creating your own HemoCell Case>`

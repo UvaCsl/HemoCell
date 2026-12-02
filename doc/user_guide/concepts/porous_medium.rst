@@ -9,7 +9,8 @@ fraction of each solid component, the fluid feels a Darcy drag that follows
 from them, and nodes that become too dense turn into bounce-back walls (clot
 walls). This page describes the model, its units and its limits. The design
 and the validation plan are in ``doc/plans/thrombus_porosity_scalars_plan.md``
-(sections 3.1 and 4.1 to 4.2).
+(sections 3.1 and 4.1 to 4.2). :ref:`thrombus_model` shows how the porous
+medium couples with the other parts of the thrombus model.
 
 The model
 ---------

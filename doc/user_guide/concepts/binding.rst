@@ -11,7 +11,8 @@ bind further platelets, so aggregates grow. In the binding mode ``tethered``
 (:ref:`concepts/binding:Transient binding`) a cell is first held near the
 binding site and binds only once it has been arrested there. The design is in
 ``doc/plans/thrombus_porosity_scalars_plan.md`` (sections 3.4 and 3.6); this
-page describes the model, its settings and its limits.
+page describes the model, its settings and its limits. :ref:`thrombus_model`
+shows how binding couples with the other parts of the thrombus model.
 
 The model
 ---------

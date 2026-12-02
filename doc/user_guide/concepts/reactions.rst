@@ -10,7 +10,8 @@ and solid fractions: fibrin forming where thrombin is high, agonists released
 by bound platelets, inhibitors removing a species. The design is in
 ``doc/plans/thrombus_porosity_scalars_plan.md`` (sections 3.3 and 4.4); this
 page describes the reaction step, the built-in rules and their settings, and
-how a case adds a rule of its own.
+how a case adds a rule of its own. :ref:`thrombus_model` shows how the rules
+couple with the other parts of the thrombus model.
 
 The reaction step
 -----------------

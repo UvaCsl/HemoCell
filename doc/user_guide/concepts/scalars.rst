@@ -8,7 +8,8 @@ any tracer) with the flow: each species has a concentration per lattice node
 that is carried by the fluid velocity, diffuses, and can be fed by sources.
 This page describes the equation, the numerical scheme, its limits and how to
 use it. The design is in ``doc/plans/thrombus_porosity_scalars_plan.md``
-(sections 3.2 and 4.3).
+(sections 3.2 and 4.3). :ref:`thrombus_model` shows how the scalars couple
+with the other parts of the thrombus model.
 
 The model
 ---------

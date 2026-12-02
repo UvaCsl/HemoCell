@@ -7,7 +7,8 @@ model in one small run: the :ref:`porous medium <porous_medium>`,
 :ref:`reaction rules <reactions>`. Platelets bind to an injured patch of a
 wall in shear flow; the patch and the bound platelets produce thrombin; fibrin
 forms where thrombin is high and the shear is low; and the densest material
-becomes clot walls that the flow goes around.
+becomes clot walls that the flow goes around. :ref:`thrombus_model` shows how
+the parts couple and in which order an iteration runs them.
 
 .. warning::
 
