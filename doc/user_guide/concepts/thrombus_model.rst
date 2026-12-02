@@ -35,7 +35,6 @@ How the parts couple
    :alt: The six parts of the thrombus model and the data they pass to each other
    :align: center
    :width: 100%
-   :target: ../_static/thrombus-model-coupling.svg
 
    Each box names a part, its source files and its role; the shaded band
    gives its numerical method. Arrows carry the data named on them. The

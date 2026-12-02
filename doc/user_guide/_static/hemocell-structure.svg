@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="738" viewBox="0 0 900 738" role="img" aria-labelledby="title desc">
+<title id="title">Structure of HemoCell: numerical methods and how they couple</title>
+<desc id="desc">HemoCell's numerical methods and how they couple. Cells are Lagrangian triangulated membranes with mesh force laws, advanced by forward Euler. The lattice holds every Eulerian field on one grid: the fluid (lattice Boltzmann), passive scalars (finite volumes), the porous medium (implicit Darcy drag, clot walls) and reaction rules (explicit Euler). The immersed boundary method exchanges forces and velocities between cells and fluid; binding platelets deposit into the porous medium, which gives back binding sites and dense nodes. The fluid velocity carries the scalars and its shear rate gates the reactions; reactions and scalars exchange concentrations and rates; reactions deposit into and are driven by the porous medium, which acts on the fluid through drag and clot walls. Set-up tools (cell distribution generator, STL voxelization) feed the cells and the lattice; advanced boundaries (Lees-Edwards shear, continuous cell inflow from a periodic pre-inlet) act on both. A HemoCell API sits above and a parallel infrastructure (Palabos blocks, MPI decomposition, particle transfer, load balancing, HDF5/XDMF output, checkpoints) below.</desc>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#3b4656"/></marker></defs>
+<rect width="900" height="738" fill="#ffffff"/>
+<rect x="10" y="10" width="880" height="52" rx="8" fill="#eef1f5" stroke="#9aa5b4" stroke-width="1"/>
+<text x="28" y="42" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="17" font-weight="700">HemoCell API</text>
+<text x="180" y="33" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">C++ case drivers · XML configuration · output and checkpoints</text>
+<text x="180" y="51" text-anchor="start" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="400">iterate() advances every method at its own interval</text>
+<rect x="10" y="74" width="280" height="52" rx="8" fill="#ffffff" stroke="#9aa5b4" stroke-width="1"/>
+<text class="fitsetup" x="24" y="96" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13.5" font-weight="700">Cell distribution generator</text>
+<text class="fitsetup" x="24" y="114" text-anchor="start" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="400">packCells: initial cell positions</text>
+<line x1="150" y1="127" x2="150" y2="151" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="158" y="144" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">cell positions</text>
+<rect x="390" y="74" width="500" height="52" rx="8" fill="#ffffff" stroke="#9aa5b4" stroke-width="1"/>
+<text class="fitsetup" x="404" y="96" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13.5" font-weight="700">STL voxelization</text>
+<text class="fitsetup" x="404" y="114" text-anchor="start" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="400">surface geometry → walls, inlets and outlets</text>
+<line x1="640" y1="127" x2="640" y2="151" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="648" y="144" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">geometry</text>
+<text x="340" y="105" text-anchor="middle" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11" font-weight="700">SET-UP</text>
+<rect x="10" y="154" width="280" height="366" rx="12" fill="#f6f8fa" stroke="#cfd5de" stroke-width="1"/>
+<text x="24" y="180" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="16" font-weight="700">Cells</text>
+<text class="fitpanel" x="24" y="198" text-anchor="start" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="400">Lagrangian · triangulated membranes</text>
+<rect x="390" y="154" width="500" height="366" rx="12" fill="#f6f8fa" stroke="#cfd5de" stroke-width="1"/>
+<text x="404" y="180" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="16" font-weight="700">Lattice</text>
+<text class="fitpanel" x="404" y="198" text-anchor="start" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="400">Eulerian · one grid (dx, dt) for every field</text>
+<g id="cells" transform="translate(24,214)">
+<rect width="252" height="112" rx="7" fill="#fbf5f5"/>
+<path d="M0 78 H252 V105 Q252 112 245 112 H7 Q0 112 0 105 Z" fill="#f3e0e2"/>
+<line x1="0" y1="78" x2="252" y2="78" stroke="#daa1a8" stroke-width="1"/>
+<rect width="252" height="112" rx="7" fill="none" stroke="#ad2f3d" stroke-width="1.5"/>
+<text x="14" y="24" text-anchor="start" fill="#ad2f3d" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="15" font-weight="700">Membrane mechanics</text>
+<text class="fit" x="14" y="46" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">RBC, PLT and WBC models</text>
+<text class="fit" x="14" y="63" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">stretch, bend, area, volume</text>
+<text class="fit" x="14" y="100" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="600">mesh forces · forward Euler</text>
+</g>
+<g id="binding" transform="translate(24,388)">
+<rect width="252" height="112" rx="7" fill="#f6f8f3"/>
+<path d="M0 78 H252 V105 Q252 112 245 112 H7 Q0 112 0 105 Z" fill="#e6eadc"/>
+<line x1="0" y1="78" x2="252" y2="78" stroke="#b2bf96" stroke-width="1"/>
+<rect width="252" height="112" rx="7" fill="none" stroke="#557016" stroke-width="1.5"/>
+<text x="14" y="24" text-anchor="start" fill="#557016" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="15" font-weight="700">Repulsion and binding</text>
+<text class="fit" x="14" y="46" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">short-range repulsion</text>
+<text class="fit" x="14" y="63" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">platelets bind and deposit</text>
+<text class="fit" x="14" y="100" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="600">forces and binding rules</text>
+</g>
+<g id="fluid" transform="translate(404,214)">
+<rect width="200" height="112" rx="7" fill="#f4f7fb"/>
+<path d="M0 78 H200 V105 Q200 112 193 112 H7 Q0 112 0 105 Z" fill="#dfe8f2"/>
+<line x1="0" y1="78" x2="200" y2="78" stroke="#9fbad9" stroke-width="1"/>
+<rect width="200" height="112" rx="7" fill="none" stroke="#2a66aa" stroke-width="1.5"/>
+<text x="14" y="24" text-anchor="start" fill="#2a66aa" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="15" font-weight="700">Fluid</text>
+<text class="fit" x="14" y="46" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">D3Q19, BGK, Guo forcing</text>
+<text class="fit" x="14" y="63" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">walls, inlets, outlets</text>
+<text class="fit" x="14" y="100" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="600">lattice Boltzmann</text>
+</g>
+<g id="scalars" transform="translate(676,214)">
+<rect width="200" height="112" rx="7" fill="#f3f8f8"/>
+<path d="M0 78 H200 V105 Q200 112 193 112 H7 Q0 112 0 105 Z" fill="#dbebe9"/>
+<line x1="0" y1="78" x2="200" y2="78" stroke="#94c3bc" stroke-width="1"/>
+<rect width="200" height="112" rx="7" fill="none" stroke="#127a6b" stroke-width="1.5"/>
+<text x="14" y="24" text-anchor="start" fill="#127a6b" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="15" font-weight="700">Passive scalars</text>
+<text class="fit" x="14" y="46" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">TVD advection, diffusion</text>
+<text class="fit" x="14" y="63" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">on the lattice nodes</text>
+<text class="fit" x="14" y="100" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="600">finite volumes, explicit</text>
+</g>
+<g id="porous" transform="translate(404,388)">
+<rect width="200" height="112" rx="7" fill="#faf7f3"/>
+<path d="M0 78 H200 V105 Q200 112 193 112 H7 Q0 112 0 105 Z" fill="#efe6db"/>
+<line x1="0" y1="78" x2="200" y2="78" stroke="#cfb593" stroke-width="1"/>
+<rect width="200" height="112" rx="7" fill="none" stroke="#955a10" stroke-width="1.5"/>
+<text x="14" y="24" text-anchor="start" fill="#955a10" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="15" font-weight="700">Porous medium</text>
+<text class="fit" x="14" y="46" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">solid fraction → drag</text>
+<text class="fit" x="14" y="63" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">dense nodes → clot walls</text>
+<text class="fit" x="14" y="100" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="600">implicit Darcy drag</text>
+</g>
+<g id="reactions" transform="translate(676,388)">
+<rect width="200" height="112" rx="7" fill="#f7f6fb"/>
+<path d="M0 78 H200 V105 Q200 112 193 112 H7 Q0 112 0 105 Z" fill="#e7e3f2"/>
+<line x1="0" y1="78" x2="200" y2="78" stroke="#b8abd9" stroke-width="1"/>
+<rect width="200" height="112" rx="7" fill="none" stroke="#6244aa" stroke-width="1.5"/>
+<text x="14" y="24" text-anchor="start" fill="#6244aa" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="15" font-weight="700">Reaction rules</text>
+<text class="fit" x="14" y="46" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">deposition, release, decay</text>
+<text class="fit" x="14" y="63" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">per node, own state</text>
+<text class="fit" x="14" y="100" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="600">explicit Euler</text>
+</g>
+<line x1="278" y1="252" x2="400" y2="252" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="340" y="244" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">forces</text>
+<text x="340" y="273" text-anchor="middle" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="11" font-weight="700">IBM</text>
+<line x1="402" y1="288" x2="280" y2="288" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="340" y="306" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">velocity</text>
+<line x1="278" y1="426" x2="400" y2="426" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="340" y="418" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">deposit</text>
+<line x1="402" y1="462" x2="280" y2="462" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="340" y="480" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">binding sites,</text>
+<text x="340" y="495" text-anchor="middle" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">dense nodes</text>
+<line x1="606" y1="270" x2="672" y2="270" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="640" y="262" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">velocity</text>
+<line x1="504" y1="386" x2="504" y2="330" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="496" y="353" text-anchor="end" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">drag,</text>
+<text x="496" y="368" text-anchor="end" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">clot walls</text>
+<line x1="606" y1="328" x2="672" y2="384" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="648" y="361" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">shear rate</text>
+<line x1="776" y1="330" x2="776" y2="384" stroke="#3b4656" stroke-width="1.5" marker-start="url(#ah)" marker-end="url(#ah)"/>
+<text x="784" y="353" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">concentrations,</text>
+<text x="784" y="368" text-anchor="start" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="400" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">rates</text>
+<line x1="674" y1="426" x2="608" y2="426" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="640" y="418" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">deposition</text>
+<line x1="606" y1="462" x2="672" y2="462" stroke="#3b4656" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="640" y="480" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="500" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">release</text>
+<rect x="10" y="534" width="880" height="58" rx="8" fill="#eef1f5" stroke="#9aa5b4" stroke-width="1"/>
+<text x="28" y="559" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="16" font-weight="700">Advanced boundaries</text>
+<text x="28" y="577" text-anchor="start" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="400">fluid and cells</text>
+<rect x="236" y="541" width="315" height="44" rx="5" fill="#ffffff" stroke="#9aa5b4" stroke-width="1"/>
+<text class="fitchip" x="248" y="559" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="700">Lees–Edwards shear</text>
+<text class="fitchip" x="248" y="576" text-anchor="start" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="400">sheared periodic boundary, also for cells</text>
+<rect x="563" y="541" width="313" height="44" rx="5" fill="#ffffff" stroke="#9aa5b4" stroke-width="1"/>
+<text class="fitchip" x="575" y="559" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="700">Continuous cell inflow</text>
+<text class="fitchip" x="575" y="576" text-anchor="start" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12" font-weight="400">periodic pre-inlet supplies fluid and cells</text>
+<rect x="10" y="604" width="880" height="124" rx="8" fill="#eef1f5" stroke="#9aa5b4" stroke-width="1"/>
+<text x="28" y="630" text-anchor="start" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="16" font-weight="700">Parallel infrastructure</text>
+<text x="232" y="630" text-anchor="start" fill="#566174" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="400">shared by every method; MPI throughout</text>
+<rect x="24" y="646" width="276" height="30" rx="5" fill="#ffffff" stroke="#9aa5b4" stroke-width="1"/>
+<text class="chip" x="162" y="666" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">Palabos multi-block lattices</text>
+<rect x="312" y="646" width="276" height="30" rx="5" fill="#ffffff" stroke="#9aa5b4" stroke-width="1"/>
+<text class="chip" x="450" y="666" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">domain decomposition over MPI ranks</text>
+<rect x="600" y="646" width="276" height="30" rx="5" fill="#ffffff" stroke="#9aa5b4" stroke-width="1"/>
+<text class="chip" x="738" y="666" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">particle envelopes and transfer</text>
+<rect x="24" y="686" width="276" height="30" rx="5" fill="#ffffff" stroke="#9aa5b4" stroke-width="1"/>
+<text class="chip" x="162" y="706" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">load balancing (ParMETIS, optional)</text>
+<rect x="312" y="686" width="276" height="30" rx="5" fill="#ffffff" stroke="#9aa5b4" stroke-width="1"/>
+<text class="chip" x="450" y="706" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">HDF5 and XDMF output</text>
+<rect x="600" y="686" width="276" height="30" rx="5" fill="#ffffff" stroke="#9aa5b4" stroke-width="1"/>
+<text class="chip" x="738" y="706" text-anchor="middle" fill="#17202c" font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="13" font-weight="400">checkpoints and restart</text>
+</svg>
