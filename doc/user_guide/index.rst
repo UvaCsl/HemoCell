@@ -40,9 +40,8 @@ the ideas behind the framework.
 
    HemoCell's numerical methods and how they couple. Cells are Lagrangian
    membranes; every Eulerian field lives on one lattice. The immersed boundary
-   method couples cells and fluid. The porous medium, the passive scalars and
-   the reaction rules, with platelet binding, form the
-   :ref:`thrombus model <thrombus_model>`.
+   method couples cells and fluid. Additional features include the porous medium, 
+   passive scalar fields and reaction rules, cell binding, and advanced boundary conditions.
 
 Where to start
 --------------
