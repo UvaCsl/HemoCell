@@ -88,6 +88,8 @@ output_[0-9]*/
 *.statistics.[0-9]*
 # Keep XML, POS, STL, DAT, CSV and HDF5 extensions visible outside run directories:
 # these can be case inputs or reference data. Add custom run directories explicitly.
+/cases/thrombus_channel/output_dt1e-7/
+/cases/thrombus_channel/output_dt1e-7_[0-9]*/
 
 # Compiler, linker and profiling artifacts
 *.o

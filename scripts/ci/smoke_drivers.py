@@ -39,6 +39,7 @@ SHORT_RUN = {'tmax': 20, 'tmeas': 10, 'tcheckpoint': 20, 'tcsv': 10, 'warmup': 0
 CONFIGS = {
     'examples/capillary': ['wedge_config.xml', 'bifurcation_config.xml'],
     'cases/stent_strut/stent_strut_crossings': ['config_casper.xml'],
+    'cases/thrombus_channel': ['config.xml', 'config_dt1e-7.xml'],
 }
 
 # Inputs to put into the driver's directory before the run: a glob pattern

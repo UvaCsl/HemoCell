@@ -128,6 +128,10 @@ have formed. A restart reads the configuration from
 the run. A restart writes into the same ``output/`` directory and appends to
 ``csv/bound_cells.csv`` and to the ``.xmf`` collections.
 
+For quicker runs, ``config_dt1e-7.xml`` takes 2.6 times fewer steps, at the
+price of somewhat different results (:ref:`cases/thrombus_channel:Faster
+set-up`).
+
 What to expect
 ==============
 
@@ -203,6 +207,109 @@ deposited volume (``PorousMedium``); the amount and range of each species
 (``Scalars``); and the clamps of the reaction step (``Reactions``).
 ``csv/bound_cells.csv`` holds the bound and tethered platelets and the
 volume of each component over time.
+
+Faster set-up
+=============
+
+``config_dt1e-7.xml`` is ``config.xml`` with a time step of 1e-7 s instead
+of 3.8e-8 s, so ``tau`` = 1.82 instead of 1 (the time step of most red blood
+cell cases of HemoCell). It needs 2.64 times fewer steps for the same
+simulated time, and a step costs as much as with ``config.xml``. So the
+45.5 ms should take about 5 hours on the 8 ranks above instead of 13 (an
+estimate from the cost per step), and 15 ms (150000 steps) about 1.5 hours.
+It writes 29 GB of output (911 output steps).
+
+.. code-block:: bash
+
+   mpirun -n 8 ./thrombus_channel config_dt1e-7.xml
+   # restart from the last checkpoint (every 35000 steps)
+   mpirun -n 8 ./thrombus_channel output_dt1e-7/checkpoint/checkpoint.xml
+
+It differs from ``config.xml`` in:
+
+``<dt>``
+   1e-7 s.
+``<porousMedium><wallResistance>``
+   2640 instead of the default 1000. The resistance of a node per step,
+   ``nu dt / K``, grows with ``dt``. 2640 keeps the permeability at which
+   nodes become clot walls at 4.2e-17 m\ :sup:`2`, as in ``config.xml``
+   (:ref:`porous_medium`). With the default, nodes would become clot walls
+   at 2.6 times that permeability, so sooner.
+``<sim>``
+   The iteration counts of 45.5 ms, an output every 0.05 ms and a
+   checkpoint every 3.5 ms.
+``<outputDirectory>``
+   ``output_dt1e-7``, apart from the output of ``config.xml``.
+
+Everything else is in SI units and converts itself: the driving force, the
+tethers and the arrest time, the rates and the diffusivities. The material,
+particle and scalar intervals stay as they are. A run with the red blood
+cell material updated every 5 steps instead of 20 gave the same results to
+four digits and took 22 % longer per step. A checkpoint of one set-up does
+not restart the other, because the checkpoint records ``dt``.
+
+A run to 15 ms on 8 ranks was compared with the run of ``config.xml`` above.
+It ran stably: no cell was deleted, no value became NaN, no reaction step
+was clamped, and all 232 red blood cells remained. The 45.5 ms of this
+set-up have not been run. The larger ``tau`` changes the results:
+
+.. list-table:: The two set-ups at 15 ms
+   :header-rows: 1
+   :widths: 40 30 30
+
+   * -
+     - ``config.xml`` (``tau`` = 1)
+     - ``config_dt1e-7.xml`` (``tau`` = 1.82)
+   * - Mean flow, relative to the cell-free channel
+     - 0.65
+     - 0.71
+   * - Mean area strain of the red blood cells
+     - 1.8 %
+     - 1.2 %
+   * - Bound platelets (times of binding)
+     - 5 (2.8, 3.1, 7.3, 9.7, 14.4 ms)
+     - 5 (2.7, 3.3, 8.7, 9.3, 12.9 ms)
+   * - Thrombin in the domain
+     - 1.6e-20 mol
+     - 1.6e-20 mol
+   * - First fibrin
+     - 4.4 ms
+     - 4.5 ms
+   * - Fibrin
+     - 3.4e-18 m\ :sup:`3`
+     - 1.7e-18 m\ :sup:`3`
+   * - First clot wall; clot wall nodes
+     - 8.6 ms; 31
+     - 9.4 ms; 16
+
+Higher flow
+   The flow is about 10 % faster from the first millisecond on, and the red
+   blood cells deform less. Without cells, BGK with bounce-back walls makes
+   this 60-node channel only 0.35 % faster at ``tau`` = 1.82, so the
+   difference comes with the cells.
+Same binding
+   The same five platelets bind by 15 ms, at the same places at the
+   upstream edge of the patch (within 0.6 µm), at times up to 1.5 ms apart
+   (the first two in the other order).
+Less fibrin
+   Fibrin starts at the same time but grows more slowly: from 7 ms on there
+   is 0.4 to 0.5 times as much, and half the clot walls at 15 ms. Fibrin
+   deposits only where the shear rate is at most 200 1/s, so it probably
+   reacts to the changed flow around the deposits.
+
+These are effects of ``tau``, not of the time step as such. The errors of
+BGK near walls and in the porous medium grow with ``tau``, and the
+validations of the porous medium hold at ``tau`` = 1 and only record the
+errors at 1.82 (*Wall position depends on tau* in
+:ref:`developer/known_limitations:Numerical and modelling notes`). Use
+``config.xml`` for results and ``config_dt1e-7.xml`` to try out
+changes quickly. Compare runs only at the same ``tau``.
+
+A larger time step does not work. At 1.5e-7 s (``tau`` = 2.48), the
+platelets tethered at the patch oscillated, moving at 8 to 18 mm/s and
+stretched by up to 20 % in area. They never slowed enough to bind, and none
+bound in 15 ms. Palabos also warns that the lattice viscosity (0.66) is
+outside its stable range.
 
 Making a movie
 ==============

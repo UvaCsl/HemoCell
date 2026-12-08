@@ -166,6 +166,11 @@ Wall position depends on tau
    that ``tau`` stays near 1, resolve narrow gaps with more nodes, and compare
    flow rates between runs only at the same ``tau``.
 
+   With cells the effect can be larger. In ``cases/thrombus_channel``,
+   ``tau`` = 1.82 instead of 1 made the flow of the suspension about 10 %
+   faster and halved the fibrin of the clot by 15 ms
+   (:ref:`cases/thrombus_channel:Faster set-up`).
+
 Repulsion
    The force is ``k * r_c / d`` along the line between two vertices of
    different cells (or a vertex and a wall node) for ``d < r_c``; ``k`` is
